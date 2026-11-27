@@ -345,32 +345,36 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
   return (
     <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink-primary)]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-4 sm:px-8 py-3.5">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      {/* Top Bar (Single clean horizontal bar on mobile & desktop) */}
+      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3.5 sm:px-8 py-2.5 sm:py-3.5">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={onBackToHub}
-              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
+              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition shrink-0"
               title="Back to Scrapbook Hub"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-2">
-              <Globe className="w-5 h-5 text-[var(--accent-primary)]" />
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--accent-primary)] shrink-0" />
+              <h1 className="text-base sm:text-xl font-extrabold tracking-tight truncate">
                 Community Vault
               </h1>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)]">
-                {records.length} {records.length === 1 ? 'Level' : 'Levels'}
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)] shrink-0">
+                {records.length}
+                <span className="hidden sm:inline">
+                  {' '}
+                  {records.length === 1 ? 'Level' : 'Levels'}
+                </span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               onClick={() => setShowBookmarkedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
                 showBookmarkedOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
                   : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
@@ -382,7 +386,8 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
                 }`}
               />
-              Bookmarked ({bookmarkedSet.size})
+              <span className="hidden sm:inline">Bookmarked</span>
+              <span>({bookmarkedSet.size})</span>
             </button>
             <button
               onClick={loadLevels}
@@ -396,10 +401,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             </button>
             <button
               onClick={onOpenStudio}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
             >
               <PlusCircle className="w-3.5 h-3.5" />
-              Create & Publish Level
+              <span className="sm:hidden">Publish</span>
+              <span className="hidden sm:inline">Create & Publish</span>
             </button>
           </div>
         </div>
@@ -480,7 +486,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
       </div>
 
       {/* Main Cards Grid */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-5">
+      <main className="max-w-6xl mx-auto px-3.5 sm:px-8 py-4 sm:py-5">
         {loadError ? (
           <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-6 text-center space-y-2">
             <p className="text-sm font-bold text-rose-600 dark:text-rose-400">
@@ -544,7 +550,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-4">
             {filteredRecords.map((rec) => {
               const prog = saveState.progressByLevel[rec.level.id];
               const solved = prog?.status === 'solved' || rec.clearedByMe;
@@ -571,10 +577,10 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               return (
                 <div
                   key={rec.id}
-                  className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-3.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-3"
+                  className="rounded-xl sm:rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-2.5 sm:p-3.5 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-2 sm:gap-3"
                 >
                   {/* Card Top Bar: Level ID + Verified + Creator Command Key */}
-                  <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center justify-between gap-1">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -582,18 +588,18 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                         setCopiedId(rec.id);
                         setTimeout(() => setCopiedId(null), 1500);
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--paper-elevated)] font-mono text-[11px] font-bold hover:text-[var(--accent-primary)] transition"
+                      className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--paper-elevated)] font-mono text-[10px] sm:text-[11px] font-bold hover:text-[var(--accent-primary)] transition truncate"
                       title="Click to copy Level ID"
                     >
                       {rec.shortCode}
                       {copiedId === rec.id ? (
-                        <Check className="w-3 h-3 text-emerald-500" />
+                        <Check className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
                       ) : (
-                        <Copy className="w-2.5 h-2.5 opacity-60" />
+                        <Copy className="w-2.5 h-2.5 opacity-60 shrink-0" />
                       )}
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <span
                         className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
                         title={`Creator Verified with 0 hints in ${formatClock(
@@ -601,7 +607,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                         )}`}
                       >
                         <ShieldCheck className="w-3 h-3" />
-                        Verified
+                        <span className="hidden sm:inline">Verified</span>
                       </span>
                       <button
                         onClick={(e) => handleOpenCreatorCommands(e, rec)}
@@ -614,33 +620,34 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   </div>
 
                   {/* Spoiler-Free Blueprint or Unlocked Polaroid */}
-                  <div className="w-full aspect-square rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex flex-col items-center justify-center overflow-hidden relative p-2">
+                  <div className="w-full aspect-square rounded-lg sm:rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex flex-col items-center justify-center overflow-hidden relative p-1.5 sm:p-2">
                     {solved && unlockedReveal ? (
                       <PixelArtRevealView
                         level={rec.level}
                         reveal={unlockedReveal}
                         sizePx={158}
+                        fluid={true}
                       />
                     ) : (
-                      <div className="flex flex-col items-center text-center px-3 space-y-2">
-                        <div className="w-10 h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
+                      <div className="flex flex-col items-center text-center px-1.5 sm:px-3 space-y-1 sm:space-y-2">
+                        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
                           {inProg ? (
-                            <Play className="w-4 h-4 text-[var(--accent-primary)]" />
+                            <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-primary)]" />
                           ) : (
-                            <Lock className="w-4 h-4 text-[var(--ink-muted)]" />
+                            <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--ink-muted)]" />
                           )}
                         </div>
-                        <span className="text-xs font-mono font-bold">
+                        <span className="text-[11px] sm:text-xs font-mono font-bold leading-tight">
                           {rec.gridLabel}
                         </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] font-semibold">
-                          Tier {rec.difficultyTier} • {rec.difficultyLabel}
+                        <span className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] font-semibold">
+                          T{rec.difficultyTier} • {rec.difficultyLabel}
                         </span>
-                        <span className="text-[11px] font-mono text-[var(--ink-muted)]">
+                        <span className="text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
                           3★ under {formatClock(rec.parSeconds)}
                         </span>
                         {rec.fastestClearSeconds && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                          <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
                             <Zap className="w-2.5 h-2.5" />
                             WR {formatClock(rec.fastestClearSeconds)} (@
                             {rec.fastestPlayerName})
@@ -651,10 +658,10 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   </div>
 
                   {/* Title, Creator, Stars & Interactive Actions */}
-                  <div className="space-y-2">
+                  <div className="space-y-1.5 sm:space-y-2">
                     <div>
-                      <div className="flex items-center justify-between gap-1.5">
-                        <h3 className="text-sm font-extrabold truncate">
+                      <div className="flex items-center justify-between gap-1">
+                        <h3 className="text-xs sm:text-sm font-extrabold truncate">
                           {solved && unlockedReveal
                             ? unlockedReveal.title
                             : rec.publicTitle}
@@ -664,7 +671,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                             {[1, 2, 3].map((n) => (
                               <Star
                                 key={n}
-                                className={`w-3.5 h-3.5 ${
+                                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
                                   n <= earnedStars
                                     ? 'fill-amber-400 text-amber-500'
                                     : 'text-stone-300 dark:text-zinc-700'
@@ -674,18 +681,16 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[var(--ink-muted)] truncate">
-                        by <span className="font-semibold">@{rec.creatorName}</span> •{' '}
-                        {rec.playsCount} {rec.playsCount === 1 ? 'play' : 'plays'} (
-                        {clearRate}% clear)
+                      <p className="text-[11px] sm:text-xs text-[var(--ink-muted)] truncate">
+                        @{rec.creatorName} · {rec.playsCount}p ({clearRate}%)
                       </p>
                     </div>
 
                     <div className="space-y-1.5 pt-0.5">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <button
                           onClick={(e) => handleLikeClick(e, rec)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                          className={`flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-semibold transition ${
                             rec.likedByMe
                               ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
                               : 'border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-rose-500'
@@ -693,7 +698,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                           title="Like Level"
                         >
                           <Heart
-                            className={`w-3.5 h-3.5 ${
+                            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
                               rec.likedByMe ? 'fill-current' : ''
                             }`}
                           />
@@ -702,16 +707,16 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
                         <button
                           onClick={() => handleOpenComments(rec)}
-                          className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--accent-primary)] transition"
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg sm:rounded-xl border border-[var(--paper-border)] text-[11px] sm:text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--accent-primary)] transition"
                           title="Comments"
                         >
-                          <MessageSquare className="w-3.5 h-3.5" />
+                          <MessageSquare className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                           {rec.commentsCount}
                         </button>
 
                         <button
                           onClick={() => onToggleBookmark(rec.id)}
-                          className={`p-1.5 rounded-xl border transition ${
+                          className={`p-1 sm:p-1.5 rounded-lg sm:rounded-xl border transition ${
                             bookmarkedSet.has(rec.id)
                               ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
                               : 'border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-amber-500'
@@ -723,7 +728,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                           }
                         >
                           <Bookmark
-                            className={`w-3.5 h-3.5 ${
+                            className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
                               bookmarkedSet.has(rec.id) ? 'fill-current' : ''
                             }`}
                           />
@@ -731,20 +736,20 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
                         <button
                           onClick={(e) => handleOpenLeaderboard(e, rec)}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold text-[var(--ink-muted)] hover:text-amber-500 transition"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg sm:rounded-xl border border-[var(--paper-border)] text-[11px] sm:text-xs font-semibold text-[var(--ink-muted)] hover:text-amber-500 transition"
                           title="View Top-50 No-Hint Speed Leaderboard"
                         >
-                          <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                          50
+                          <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500" />
+                          <span className="hidden sm:inline">50</span>
                         </button>
                       </div>
 
                       <button
                         onClick={() => handlePlay(rec)}
-                        className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition shadow-sm"
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition shadow-sm"
                       >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        {solved ? 'Replay Puzzle' : inProg ? 'Resume Puzzle' : 'Play Puzzle'}
+                        <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+                        {solved ? 'Replay' : inProg ? 'Resume' : 'Play'}
                       </button>
                     </div>
                   </div>

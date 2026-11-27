@@ -51,7 +51,8 @@ export const PixelArtRevealView: React.FC<{
   reveal: PixelArtReveal;
   roundedMosaic?: boolean;
   sizePx?: number;
-}> = ({ level, reveal, roundedMosaic = false, sizePx = 220 }) => {
+  fluid?: boolean;
+}> = ({ level, reveal, roundedMosaic = false, sizePx = 220, fluid = false }) => {
   const palette = reveal.dualMergedPalette ?? reveal.palette;
   const grid = reveal.dualMergedGrid ?? reveal.colorGrid;
 
@@ -75,7 +76,12 @@ export const PixelArtRevealView: React.FC<{
       return pts.join(' ');
     };
     return (
-      <svg width={sizePx} height={sizePx} viewBox={`0 0 ${sizePx} ${sizePx}`}>
+      <svg
+        width={fluid ? '100%' : sizePx}
+        height={fluid ? '100%' : sizePx}
+        viewBox={`0 0 ${sizePx} ${sizePx}`}
+        className={fluid ? 'w-full h-full max-w-full max-h-full' : undefined}
+      >
         <rect
           width={sizePx}
           height={sizePx}
@@ -105,10 +111,12 @@ export const PixelArtRevealView: React.FC<{
 
   return (
     <svg
-      width={sizePx}
-      height={sizePx}
+      width={fluid ? '100%' : sizePx}
+      height={fluid ? '100%' : sizePx}
       viewBox={`0 0 ${sizePx} ${sizePx}`}
-      className="rounded-lg shadow-inner"
+      className={`rounded-lg shadow-inner ${
+        fluid ? 'w-full h-full max-w-full max-h-full' : ''
+      }`}
     >
       <rect width={sizePx} height={sizePx} fill={palette[0] || '#FAF8F5'} />
       {Array.from({ length: H }, (_, r) =>

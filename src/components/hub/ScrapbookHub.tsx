@@ -111,85 +111,122 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   return (
     <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink-primary)]">
       {/* Top Brand Navigation */}
-      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-4 sm:px-8 py-3.5">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[var(--ink-primary)] text-[var(--paper-bg)] flex items-center justify-center font-mono font-black text-lg shadow-sm">
-              E
+      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3.5 sm:px-8 py-2.5 sm:py-3.5">
+        <div className="max-w-6xl mx-auto space-y-2 md:space-y-0">
+          {/* Row 1: Brand on Left + Utility Icons (and Primary Buttons on md+) on Right — Never Wraps */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[var(--ink-primary)] text-[var(--paper-bg)] flex items-center justify-center font-mono font-black text-base sm:text-lg shadow-sm shrink-0">
+                E
+              </div>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight truncate">
+                  Eligram
+                </h1>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)] shrink-0">
+                  {solvedCount}/{allLevels.length}
+                  <span className="hidden sm:inline"> Solved</span>
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-xl font-extrabold tracking-tight">Eligram</h1>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)]">
-                {solvedCount}/{allLevels.length} Solved
-              </span>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                onClick={onToggleGiftMode}
+                className={`inline-flex items-center justify-center gap-1.5 p-2 lg:px-3 lg:py-2 rounded-xl text-xs font-semibold border transition ${
+                  saveState.giftMode
+                    ? 'bg-rose-500/15 text-[var(--accent-warm)] border-rose-500/30'
+                    : 'border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+                title={`Gift Mode ${saveState.giftMode ? 'On' : 'Off'}`}
+              >
+                <Heart
+                  className={`w-4 h-4 lg:w-3.5 lg:h-3.5 ${
+                    saveState.giftMode ? 'fill-current' : ''
+                  }`}
+                />
+                <span className="hidden lg:inline">
+                  Gift Mode {saveState.giftMode ? 'On' : 'Off'}
+                </span>
+              </button>
+
+              <button
+                onClick={onOpenCommunity}
+                className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold shadow-sm hover:bg-teal-700 transition"
+                title="Browse & Play Online Player-Created Puzzles"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                Community Vault
+              </button>
+
+              {!saveState.giftMode && (
+                <button
+                  onClick={onOpenStudio}
+                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  Custom Studio
+                </button>
+              )}
+
+              <button
+                onClick={onOpenSaveSync}
+                className="inline-flex items-center justify-center gap-1.5 p-2 lg:px-3 lg:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
+                title="Backup Save or Import .eligram Gift Pack"
+              >
+                <CloudUpload className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                <span className="hidden lg:inline">Save / Import</span>
+              </button>
+
+              <button
+                onClick={onToggleSound}
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
+                title={saveState.soundEnabled ? 'Mute Sound' : 'Enable Sound'}
+              >
+                {saveState.soundEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-[var(--ink-muted)]" />
+                )}
+              </button>
+
+              <button
+                onClick={onToggleTheme}
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
+                title="Switch Daylight Paper / Midnight Slate Theme"
+              >
+                {saveState.theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={onToggleGiftMode}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
-                saveState.giftMode
-                  ? 'bg-rose-500/15 text-[var(--accent-warm)] border-rose-500/30'
-                  : 'border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-              }`}
-              title="Pin Personal Keepsakes chapter first & hide Studio/Delete controls"
-            >
-              <Heart className="w-3.5 h-3.5" />
-              Gift Mode {saveState.giftMode ? 'On' : 'Off'}
-            </button>
-
+          {/* Row 2 (Mobile Only): Clean Symmetric 2-Button Bar */}
+          <div
+            className={`md:hidden grid gap-2 ${
+              saveState.giftMode ? 'grid-cols-1' : 'grid-cols-2'
+            }`}
+          >
             <button
               onClick={onOpenCommunity}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold shadow-sm hover:bg-teal-700 transition"
-              title="Browse & Play Online Player-Created Puzzles"
+              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-teal-600 text-white text-xs font-bold shadow-sm active:scale-[0.99] transition"
             >
-              <Globe className="w-3.5 h-3.5" />
-              Community Vault
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Community Vault</span>
             </button>
 
             {!saveState.giftMode && (
               <button
                 onClick={onOpenStudio}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm active:scale-[0.99] transition"
               >
-                <PlusCircle className="w-3.5 h-3.5" />
-                Custom Memory Studio
+                <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Custom Studio</span>
               </button>
             )}
-
-            <button
-              onClick={onOpenSaveSync}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
-              title="Backup Save or Import .eligram Gift Pack"
-            >
-              <CloudUpload className="w-3.5 h-3.5" />
-              Save / Import
-            </button>
-
-            <button
-              onClick={onToggleSound}
-              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
-              title={saveState.soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-            >
-              {saveState.soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4 text-[var(--ink-muted)]" />
-              )}
-            </button>
-
-            <button
-              onClick={onToggleTheme}
-              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
-              title="Switch Daylight Paper / Midnight Slate Theme"
-            >
-              {saveState.theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
           </div>
         </div>
       </header>
@@ -224,7 +261,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
       </div>
 
       {/* Chapters & Polaroid Cards Grid */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-5 space-y-8">
+      <main className="max-w-6xl mx-auto px-3.5 sm:px-8 py-4 sm:py-5 space-y-6 sm:space-y-8">
         {visibleChapters.map((chapter) => {
           const levels = allLevels
             .filter((l) => l.chapterId === chapter.id)
@@ -287,7 +324,11 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div
+                className={`grid grid-cols-2 sm:grid-cols-4 ${
+                  !isOverviewMode ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+                } gap-2.5 sm:gap-4`}
+              >
                 {displayedLevels.map((lvl) => {
                   const chapterIndex = levels.findIndex((x) => x.id === lvl.id);
                   const prog = saveState.progressByLevel[lvl.id];
@@ -314,12 +355,12 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') onSelectLevel(lvl);
                       }}
-                      className="group relative cursor-pointer text-left rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between"
+                      className="group relative cursor-pointer text-left rounded-xl sm:rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-2.5 sm:p-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between"
                     >
                       {/* Custom Puzzle Edit & Delete Controls (Hidden in Gift Mode) */}
                       {isCustom && !saveState.giftMode && (
                         <div
-                          className="absolute top-5 right-5 z-20 flex items-center gap-1"
+                          className="absolute top-3.5 right-3.5 sm:top-5 sm:right-5 z-20 flex items-center gap-1"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {confirmDeleteId === lvl.id ? (
@@ -345,18 +386,18 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                               {lvl.reveal && (
                                 <button
                                   onClick={() => onEditCustomLevel(lvl)}
-                                  className="p-1.5 rounded-lg bg-[var(--paper-surface)]/90 border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--accent-primary)] shadow-sm transition"
+                                  className="p-1 sm:p-1.5 rounded-lg bg-[var(--paper-surface)]/90 border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--accent-primary)] shadow-sm transition"
                                   title="Edit Custom Keepsake"
                                 >
-                                  <Pencil className="w-3.5 h-3.5" />
+                                  <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                                 </button>
                               )}
                               <button
                                 onClick={() => setConfirmDeleteId(lvl.id)}
-                                className="p-1.5 rounded-lg bg-[var(--paper-surface)]/90 border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-rose-600 shadow-sm transition"
+                                className="p-1 sm:p-1.5 rounded-lg bg-[var(--paper-surface)]/90 border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-rose-600 shadow-sm transition"
                                 title="Delete Custom Puzzle"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                               </button>
                             </>
                           )}
@@ -364,32 +405,33 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                       )}
 
                       {/* Polaroid Square Frame */}
-                      <div className="w-full aspect-square rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex flex-col items-center justify-center overflow-hidden relative p-2">
+                      <div className="w-full aspect-square rounded-lg sm:rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex flex-col items-center justify-center overflow-hidden relative p-1.5 sm:p-2">
                         {solved && reveal ? (
                           <PixelArtRevealView
                             level={lvl}
                             reveal={reveal}
                             sizePx={164}
+                            fluid={true}
                           />
                         ) : (
-                          <div className="flex flex-col items-center text-center px-3 space-y-2">
-                            <div className="w-10 h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
+                          <div className="flex flex-col items-center text-center px-1.5 sm:px-3 space-y-1.5 sm:space-y-2">
+                            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
                               {inProg ? (
-                                <Play className="w-4 h-4 text-[var(--accent-primary)]" />
+                                <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-primary)]" />
                               ) : (
-                                <Lock className="w-4 h-4 text-[var(--ink-muted)]" />
+                                <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--ink-muted)]" />
                               )}
                             </div>
-                            <span className="text-xs font-mono font-semibold text-[var(--ink-primary)]">
+                            <span className="text-[11px] sm:text-xs font-mono font-semibold text-[var(--ink-primary)] leading-tight">
                               {describeDimensions(lvl)}
                             </span>
                             {lvl.cages.length > 0 && (
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-violet-500/15 text-[var(--cage-2)] font-medium">
-                                {lvl.cages.length} Killer Cages
+                              <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-violet-500/15 text-[var(--cage-2)] font-medium">
+                                {lvl.cages.length} Cages
                               </span>
                             )}
                             {lvl.rules.singleIsland && (
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium">
+                              <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium">
                                 1 Island • No 2×2
                               </span>
                             )}
@@ -398,13 +440,13 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                       </div>
 
                       {/* Card Metadata Footer */}
-                      <div className="pt-3 space-y-1 w-full">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold truncate">
+                      <div className="pt-2 sm:pt-3 space-y-0.5 sm:space-y-1 w-full">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs sm:text-sm font-bold truncate">
                             {solved && reveal
                               ? reveal.title
                               : isCustom
-                              ? `Keepsake #${chapterIndex + 1}`
+                              ? `Custom #${chapterIndex + 1}`
                               : `${chapter.title} #${chapterIndex + 1}`}
                           </span>
                           {solved ? (
@@ -420,7 +462,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                                 return (
                                   <Star
                                     key={n}
-                                    className={`w-3.5 h-3.5 ${
+                                    className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
                                       n <= cardStars
                                         ? 'fill-amber-400 text-amber-500'
                                         : 'text-stone-300 dark:text-zinc-700'
@@ -430,18 +472,22 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                               })}
                             </span>
                           ) : (
-                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--paper-elevated)] text-[var(--ink-muted)]">
-                              T{lvl.difficulty.maxTier} {lvl.difficulty.label}
+                            <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--paper-elevated)] text-[var(--ink-muted)] shrink-0">
+                              T{lvl.difficulty.maxTier}
+                              <span className="hidden sm:inline">
+                                {' '}
+                                {lvl.difficulty.label}
+                              </span>
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                        <div className="flex items-center justify-between text-[11px] sm:text-xs text-[var(--ink-muted)]">
                           <span className="truncate">
                             {solved
                               ? describeDimensions(lvl)
                               : inProg
-                              ? `In progress (${pct}%)`
+                              ? `${pct}% done`
                               : isCustom
                               ? 'Custom Puzzle'
                               : `3★ under ${formatClock(getLevelParSeconds(lvl))}`}
@@ -461,25 +507,25 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 {needsViewAllCard && (
                   <button
                     onClick={() => openFullChapter(chapter.id)}
-                    className="group rounded-2xl bg-[var(--paper-surface)] border-2 border-dashed border-[var(--paper-border)] hover:border-[var(--accent-primary)] p-5 flex flex-col items-center justify-center text-center gap-3 min-h-[240px] transition hover:-translate-y-0.5 hover:shadow-md"
+                    className="group rounded-xl sm:rounded-2xl bg-[var(--paper-surface)] border-2 border-dashed border-[var(--paper-border)] hover:border-[var(--accent-primary)] p-3 sm:p-5 flex flex-col items-center justify-center text-center gap-2 sm:gap-3 min-h-[170px] sm:min-h-[220px] transition hover:-translate-y-0.5 hover:shadow-md"
                   >
                     <div
-                      className="w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-sm transition group-hover:scale-105"
+                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex items-center justify-center text-white shadow-sm transition group-hover:scale-105"
                       style={{ backgroundColor: chapter.accentColor }}
                     >
-                      <LayoutGrid className="w-6 h-6" />
+                      <LayoutGrid className="w-5 h-5 sm:w-6 sm:h-6" />
                     </div>
-                    <div className="space-y-1">
-                      <div className="text-sm font-extrabold text-[var(--ink-primary)]">
+                    <div className="space-y-0.5 sm:space-y-1">
+                      <div className="text-xs sm:text-sm font-extrabold text-[var(--ink-primary)]">
                         View All {levels.length} Puzzles
                       </div>
-                      <div className="text-xs text-[var(--ink-muted)]">
-                        +{levels.length - displayedLevels.length} more in {chapter.title}
+                      <div className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
+                        +{levels.length - displayedLevels.length} more
                       </div>
                     </div>
 
                     {/* Mini Chapter Progress Pill */}
-                    <div className="w-full max-w-[160px] space-y-1 pt-1">
+                    <div className="w-full max-w-[140px] sm:max-w-[160px] space-y-1 pt-0.5 sm:pt-1">
                       <div className="w-full h-1.5 rounded-full bg-[var(--paper-elevated)] overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all"
@@ -491,7 +537,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                           }}
                         />
                       </div>
-                      <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                      <div className="text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
                         {chapterSolvedCount} / {levels.length} Solved
                       </div>
                     </div>
@@ -502,14 +548,14 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 {chapter.isPersonalChapter && !saveState.giftMode && (
                   <button
                     onClick={onOpenStudio}
-                    className="rounded-2xl border-2 border-dashed border-[var(--paper-border)] hover:border-[var(--accent-primary)] p-4 flex flex-col items-center justify-center text-center gap-2 min-h-[230px] text-[var(--ink-muted)] hover:text-[var(--accent-primary)] transition"
+                    className="rounded-xl sm:rounded-2xl border-2 border-dashed border-[var(--paper-border)] hover:border-[var(--accent-primary)] p-3 sm:p-4 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 min-h-[170px] sm:min-h-[210px] text-[var(--ink-muted)] hover:text-[var(--accent-primary)] transition"
                   >
-                    <Sparkles className="w-6 h-6" />
-                    <span className="text-sm font-bold">
-                      Create New Keepsake Puzzle
+                    <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
+                    <span className="text-xs sm:text-sm font-bold">
+                      New Custom Puzzle
                     </span>
-                    <span className="text-xs">
-                      Import a photo or draw up to 25×25 with 1-click Cage Rescue
+                    <span className="text-[11px] sm:text-xs">
+                      Import a photo or draw up to 25×25
                     </span>
                   </button>
                 )}
