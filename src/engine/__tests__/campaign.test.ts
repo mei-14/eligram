@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_CAMPAIGN_LEVELS } from '../../data/campaigns';
+import { solvePuzzle, synthesizeCageRescue } from '../solver';
+import {
+  buildTopologyGraph,
+  computeSolutionHash,
+  extractExactTokens,
+} from '../topology';
+import { propagateLineExact } from '../linePropagator';
+
+describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
+  it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing', () => {
+    expect(BUILTIN_CAMPAIGN_LEVELS.length).toBe(49);
+
+    for (const level of BUILTIN_CAMPAIGN_LEVELS) {
+      const report = solvePuzzle(level, undefined, 5);
+      expect(
+        report.contradiction,
+        `Level ${level.id} should not contradict`
+      ).toBe(false);
+      expect(
+        report.solved,
+        `Level ${level.id} (${level.modeTag}) must be 100% zero-guess solvable`
+      ).toBe(true);
+
+      const solvedBinary = report.board.map((v) => (v === 1 ? 1 : 0));
+      expect(computeSolutionHash(solvedBinary)).toBe(level.solutionHash);
+
+      // Verify all Torus puzzles wrap on BOTH X and Y axes and actively wrap across both seams!
+      if (level.modeTag === 'torus') {
+        expect(level.topology.kind).toBe('square');
+        if (level.topology.kind === 'square') {
+          expect(level.topology.wrapX, `${level.id} wrapX`).toBe(true);
+          expect(level.topology.wrapY, `${level.id} wrapY`).toBe(true);
+          const W = level.topology.width;
+          const H = level.topology.height;
+          let hasHorizWrap = false;
+          let hasVertWrap = false;
+          for (let r = 0; r < H; r++) {
+            if (solvedBinary[r * W + 0] === 1 && solvedBinary[r * W + (W - 1)] === 1) {
+              hasHorizWrap = true;
+            }
+          }
+          for (let c = 0; c < W; c++) {
+            if (solvedBinary[0 * W + c] === 1 && solvedBinary[(H - 1) * W + c] === 1) {
+              hasVertWrap = true;
+            }
+          }
+          expect(hasHorizWrap, `${level.id} must wrap left-to-right`).toBe(true);
+          expect(hasVertWrap, `${level.id} must wrap bottom-to-top`).toBe(true);
+        }
+      }
+
+      // Extra topological invariant check for Single Island + No 2x2 levels
+      if (level.rules.singleIsland || level.rules.forbid2x2Filled) {
+        const graph = buildTopologyGraph(level.topology);
+        if (level.rules.forbid2x2Filled) {
+          for (const quad of graph.quads2x2) {
+            const ones = quad.filter((idx) => solvedBinary[idx] === 1).length;
+            expect(
+              ones,
+              `Level ${level.id} must have zero 2x2 solid blocks`
+            ).toBeLessThan(4);
+          }
+        }
+        if (level.rules.singleIsland) {
+          const filled = solvedBinary
+            .map((v, i) => (v === 1 ? i : -1))
+            .filter((i) => i >= 0);
+          const visited = new Set<number>([filled[0]]);
+          const queue = [filled[0]];
+          while (queue.length > 0) {
+            const cur = queue.shift()!;
+            for (const nb of graph.neighbors[cur]) {
+              if (solvedBinary[nb] === 1 && !visited.has(nb)) {
+                visited.add(nb);
+                queue.push(nb);
+              }
+            }
+          }
+          expect(
+            visited.size,
+            `Level ${level.id} filled squares must form 1 connected island`
+          ).toBe(filled.length);
+        }
+      }
+    }
+  });
+
+  it('extracts and propagates seam-wrapping Torus cyclic runs accurately', () => {
+    // [1, 1, 0, 1, 0, 1] -> run of 1 at index 3, and wrapped run of 3 starting at index 5 (5,0,1)
+    const bits = [1, 1, 0, 1, 0, 1];
+    const tokens = extractExactTokens(bits, true);
+    expect(tokens).toEqual([
+      { type: 'exact', length: 1 },
+      { type: 'exact', length: 3 },
+    ]);
+
+    // Given partial board where cell 5 and cell 0 are filled (1) and cell 3 is filled (1),
+    // cyclic propagator must know cell 2 and cell 4 are crossed (2)
+    const partial = new Uint8Array([1, 0, 0, 1, 0, 1]);
+    const res = propagateLineExact(partial, {
+      id: 'torus_test',
+      axis: 'row',
+      label: 'Row 1',
+      coordIndex: 0,
+      cells: [0, 1, 2, 3, 4, 5],
+      cyclic: true,
+      tokens,
+    });
+    expect(res.contradiction).toBe(false);
+    const byCell = new Map(res.deductions.map((d) => [d.cellIndex, d.state]));
+    expect(byCell.get(1)).toBe(1);
+    expect(byCell.get(2)).toBe(2);
+    expect(byCell.get(4)).toBe(2);
+  });
+
+  it('rescues an ambiguous 2x2 switching-component custom pixel art with zero pixel edits', () => {
+    // Classic 4x4 diagonal switching ambiguity: [1,0,0,0 / 0,1,0,0 / 0,0,1,0 / 0,0,0,1]
+    const ambiguousBits = [
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    ];
+    const rescue = synthesizeCageRescue(
+      { kind: 'square', width: 4, height: 4 },
+      ambiguousBits
+    );
+    expect(rescue.ambiguousBefore.length).toBe(16);
+    expect(rescue.solved).toBe(true);
+    expect(rescue.cages.length).toBeGreaterThan(0);
+    expect(
+      rescue.report.board.map((v) => (v === 1 ? 1 : 0))
+    ).toEqual(ambiguousBits);
+  });
+});

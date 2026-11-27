@@ -1,0 +1,1214 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AssistProfile,
+  BoardAssistTelemetry,
+  CageConstraint,
+  CellVal,
+  EligramLevel,
+  LevelProgress,
+  PixelArtReveal,
+  WhatIfLayer,
+} from '../../types/eligram';
+import { SquareTorusBoard } from '../board/SquareTorusBoard';
+import { HexBoard } from '../board/HexBoard';
+import { DualGridBoard } from '../board/DualGridBoard';
+import { PixelArtRevealModal } from '../reveal/PixelArtRevealModal';
+import {
+  ModeTutorialModal,
+  resolveTutorialCategory,
+  TutorialCategory,
+} from '../tutorial/ModeTutorialModal';
+import { computeSolutionHash } from '../../engine/topology';
+import { propagateLineExact } from '../../engine/linePropagator';
+import { requestBoardAssist } from '../../engine/workerClient';
+import { decryptRevealWithSolution } from '../../crypto/giftVault';
+import { soundFX } from '../../utils/sound';
+import {
+  computeEarnedStars,
+  formatClock,
+  getLevelParSeconds,
+} from '../../utils/mastery';
+import {
+  getSavedPlayerNickname,
+  recordCommunityPlay,
+  submitCommunityClear,
+} from '../../services/communityService';
+import {
+  ArrowLeft,
+  Undo2,
+  Redo2,
+  Lightbulb,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  FlaskConical,
+  Check,
+  X,
+  Sparkles,
+  HelpCircle,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  Star,
+  ShieldCheck,
+} from 'lucide-react';
+
+interface PuzzleWorkspaceProps {
+  level: EligramLevel;
+  initialProgress?: LevelProgress;
+  assistProfile: AssistProfile;
+  seenTutorials: string[];
+  verificationMode?: boolean;
+  closeLabel?: string;
+  initialLiked?: boolean;
+  isBookmarked?: boolean;
+  onLikeToggled?: (liked: boolean, likesCount: number) => void;
+  onToggleBookmark?: () => void;
+  onVerifiedClear?: (clearSeconds: number) => void;
+  onMarkTutorialSeen: (category: TutorialCategory) => void;
+  onChangeAssistProfile: (p: AssistProfile) => void;
+  onSaveProgress: (levelId: string, progress: LevelProgress) => void;
+  onBack: () => void;
+  onNextLevel?: () => void;
+}
+
+interface BoardSnapshot {
+  cells: number[];
+  autoLocked: number[];
+}
+
+interface BoardHistory {
+  cells: number[];
+  autoLocked: Set<number>;
+  past: BoardSnapshot[];
+  future: BoardSnapshot[];
+}
+
+function isDualExclusiveLevel(level: EligramLevel): boolean {
+  return (
+    level.topology.kind === 'dual' &&
+    (level.topology.linkMode === 'exclusive' ||
+      !!(
+        level.rules.mutuallyExclusivePairs &&
+        level.rules.mutuallyExclusivePairs.length > 0
+      ))
+  );
+}
+
+function deriveInitialAutoLocks(
+  level: EligramLevel,
+  curCells: number[]
+): Set<number> {
+  const s = new Set<number>();
+  if (!isDualExclusiveLevel(level) || level.topology.kind !== 'dual') return s;
+  const N = level.topology.width * level.topology.height;
+  for (let i = 0; i < N; i++) {
+    if (curCells[i] === 1 && curCells[i + N] === 2) s.add(i + N);
+    if (curCells[i + N] === 1 && curCells[i] === 2) s.add(i);
+  }
+  return s;
+}
+
+export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
+  level,
+  initialProgress,
+  assistProfile,
+  seenTutorials,
+  verificationMode = false,
+  closeLabel,
+  initialLiked = false,
+  isBookmarked = false,
+  onLikeToggled,
+  onToggleBookmark,
+  onVerifiedClear,
+  onMarkTutorialSeen,
+  onChangeAssistProfile,
+  onSaveProgress,
+  onBack,
+  onNextLevel,
+}) => {
+  const tutorialCategory = useMemo(
+    () => resolveTutorialCategory(level),
+    [level]
+  );
+  const [showTutorial, setShowTutorial] = useState<boolean>(
+    () => !verificationMode && !seenTutorials.includes(resolveTutorialCategory(level))
+  );
+  // Single atomic history object so rapid Undo/Redo spam never drops a click!
+  const [history, setHistory] = useState<BoardHistory>(() => {
+    const startCells =
+      initialProgress?.cells && initialProgress.cells.length === level.cellCount
+        ? [...initialProgress.cells]
+        : Array(level.cellCount).fill(0);
+    return {
+      cells: startCells,
+      autoLocked: deriveInitialAutoLocks(level, startCells),
+      past: [],
+      future: [],
+    };
+  });
+  const cells = history.cells;
+
+  // Single simplified Trial Mode snapshot (null = normal ink, number[] = pre-trial confirmed board)
+  const [trialBaseCells, setTrialBaseCells] = useState<number[] | null>(() =>
+    initialProgress?.whatIfStack && initialProgress.whatIfStack.length > 0
+      ? [...initialProgress.whatIfStack[0].snapshotCells]
+      : null
+  );
+
+  const [manualStrikes, setManualStrikes] = useState<Set<string>>(
+    () => new Set(initialProgress?.manualClueStrikes ?? [])
+  );
+  const [elapsed, setElapsed] = useState<number>(
+    () => initialProgress?.elapsedSeconds ?? 0
+  );
+  const [hintsUsed, setHintsUsed] = useState<number>(
+    () => initialProgress?.hintsUsed ?? 0
+  );
+  const [lastEarnedStars, setLastEarnedStars] = useState<1 | 2 | 3 | undefined>(
+    () => initialProgress?.bestStars
+  );
+  const [isSolved, setIsSolved] = useState<boolean>(
+    () => initialProgress?.status === 'solved'
+  );
+  const [activeReveal, setActiveReveal] = useState<PixelArtReveal | null>(
+    () => initialProgress?.unlockedReveal ?? level.reveal ?? null
+  );
+  const [showRevealModal, setShowRevealModal] = useState<boolean>(false);
+
+  const [activeTool, setActiveTool] = useState<1 | 2>(1);
+  const [zoom, setZoom] = useState<number>(1);
+  const [panOffset, setPanOffset] = useState<{ r: number; c: number }>({
+    r: 0,
+    c: 0,
+  });
+
+  const [telemetry, setTelemetry] = useState<BoardAssistTelemetry | null>(null);
+  const [hintOpen, setHintOpen] = useState<boolean>(false);
+  const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
+
+  // Convert single trialBaseCells into compatible 1-item array for board visual tinting
+  const whatIfStack: WhatIfLayer[] = useMemo(
+    () =>
+      trialBaseCells
+        ? [
+            {
+              id: 1,
+              label: 'Trial',
+              seedCell: 0,
+              seedState: 1,
+              snapshotCells: trialBaseCells,
+            },
+          ]
+        : [],
+    [trialBaseCells]
+  );
+
+  // Reset state if level changes
+  useEffect(() => {
+    const startCells =
+      initialProgress?.cells && initialProgress.cells.length === level.cellCount
+        ? [...initialProgress.cells]
+        : Array(level.cellCount).fill(0);
+    setHistory({
+      cells: startCells,
+      autoLocked: deriveInitialAutoLocks(level, startCells),
+      past: [],
+      future: [],
+    });
+    setTrialBaseCells(
+      initialProgress?.whatIfStack && initialProgress.whatIfStack.length > 0
+        ? [...initialProgress.whatIfStack[0].snapshotCells]
+        : null
+    );
+    setManualStrikes(new Set(initialProgress?.manualClueStrikes ?? []));
+    setElapsed(initialProgress?.elapsedSeconds ?? 0);
+    setHintsUsed(initialProgress?.hintsUsed ?? 0);
+    setLastEarnedStars(initialProgress?.bestStars);
+    hintChargedStepRef.current = -1;
+    playRecordedRef.current = false;
+    setIsSolved(initialProgress?.status === 'solved');
+    setActiveReveal(initialProgress?.unlockedReveal ?? level.reveal ?? null);
+    setShowRevealModal(false);
+    setPanOffset({ r: 0, c: 0 });
+    setZoom(1);
+    setHintOpen(false);
+    const cat = resolveTutorialCategory(level);
+    setShowTutorial(!verificationMode && !seenTutorials.includes(cat));
+  }, [level.id]);
+
+  // Live 1-second timer while unsolved (paused while reading tutorial!)
+  useEffect(() => {
+    if (isSolved || showTutorial) return;
+    const t = setInterval(() => {
+      setElapsed((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isSolved, showTutorial]);
+
+  // Debounced off-thread solver telemetry so spamming Undo/Redo stays silky-smooth
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      requestBoardAssist(level, cells).then((res) => {
+        if (!cancelled) setTelemetry(res);
+      });
+    }, 90);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [level, cells]);
+
+  // Keep latest elapsed & progress in refs so Back, unmount, and tab close ALWAYS save the exact current second!
+  const elapsedRef = useRef<number>(elapsed);
+  elapsedRef.current = elapsed;
+
+  const hintsUsedRef = useRef<number>(hintsUsed);
+  hintsUsedRef.current = hintsUsed;
+  const hintChargedStepRef = useRef<number>(-1);
+  const playRecordedRef = useRef<boolean>(false);
+
+  const isSolvedRef = useRef<boolean>(isSolved);
+  isSolvedRef.current = isSolved;
+
+  const parSeconds = useMemo(() => getLevelParSeconds(level), [level]);
+
+  const buildProgressSnapshot = useCallback(
+    (overrideElapsed?: number): LevelProgress => {
+      const curSec = overrideElapsed ?? elapsedRef.current;
+      const curHints = hintsUsedRef.current;
+      const anyMark = cells.some((v) => v !== 0);
+      const status = isSolved ? 'solved' : anyMark ? 'in_progress' : 'unstarted';
+      const runStars = isSolved
+        ? computeEarnedStars(Math.max(1, curSec), curHints, parSeconds)
+        : undefined;
+      const bestStars =
+        runStars !== undefined
+          ? (Math.max(initialProgress?.bestStars ?? 0, runStars) as 1 | 2 | 3)
+          : initialProgress?.bestStars;
+
+      return {
+        status,
+        cells,
+        whatIfStack,
+        manualClueStrikes: Array.from(manualStrikes),
+        elapsedSeconds: curSec,
+        hintsUsed: curHints,
+        bestSeconds: isSolved
+          ? Math.min(Math.max(1, curSec), initialProgress?.bestSeconds ?? Math.max(1, curSec))
+          : initialProgress?.bestSeconds,
+        bestStars,
+        solvedAt: isSolved
+          ? initialProgress?.solvedAt ?? new Date().toISOString()
+          : undefined,
+        unlockedReveal: isSolved ? activeReveal ?? level.reveal : undefined,
+      };
+    },
+    [
+      cells,
+      whatIfStack,
+      manualStrikes,
+      isSolved,
+      activeReveal,
+      level.reveal,
+      parSeconds,
+      initialProgress?.bestSeconds,
+      initialProgress?.bestStars,
+      initialProgress?.solvedAt,
+    ]
+  );
+
+  const latestSnapshotGetterRef = useRef(buildProgressSnapshot);
+  latestSnapshotGetterRef.current = buildProgressSnapshot;
+
+  // Debounced save on board actions
+  useEffect(() => {
+    if (isSolved) {
+      onSaveProgress(level.id, buildProgressSnapshot());
+      return;
+    }
+    const saveTimer = setTimeout(() => {
+      onSaveProgress(level.id, latestSnapshotGetterRef.current());
+    }, 350);
+    return () => clearTimeout(saveTimer);
+  }, [cells, whatIfStack, manualStrikes, isSolved, activeReveal, level.id]);
+
+  // Periodic 10s checkpoint + tab hide/refresh + unmount flush so thinking time is NEVER lost
+  useEffect(() => {
+    const flushNow = () => {
+      onSaveProgress(level.id, latestSnapshotGetterRef.current());
+    };
+    const checkpoint = setInterval(() => {
+      if (!isSolvedRef.current) flushNow();
+    }, 10000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVisChange);
+
+    return () => {
+      clearInterval(checkpoint);
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVisChange);
+      flushNow();
+    };
+  }, [level.id, onSaveProgress]);
+
+  const handleBackClick = useCallback(() => {
+    onSaveProgress(level.id, latestSnapshotGetterRef.current());
+    onBack();
+  }, [level.id, onSaveProgress, onBack]);
+
+  const handleUndo = useCallback(() => {
+    if (isSolved) return;
+    setHintOpen(false);
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const prevSnap = h.past[h.past.length - 1];
+      return {
+        cells: prevSnap.cells,
+        autoLocked: new Set(prevSnap.autoLocked),
+        past: h.past.slice(0, -1),
+        future: [
+          ...h.future,
+          { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
+        ],
+      };
+    });
+  }, [isSolved]);
+
+  const handleRedo = useCallback(() => {
+    if (isSolved) return;
+    setHintOpen(false);
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const nxtSnap = h.future[h.future.length - 1];
+      return {
+        cells: nxtSnap.cells,
+        autoLocked: new Set(nxtSnap.autoLocked),
+        past: [
+          ...h.past,
+          { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
+        ],
+        future: h.future.slice(0, -1),
+      };
+    });
+  }, [isSolved]);
+
+  // Stable keyboard shortcuts (supports fast OS key-repeat on Ctrl+Z / Ctrl+Y)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === '1' || e.key.toLowerCase() === 'f')
+      ) {
+        setActiveTool(1);
+      } else if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === '2' || e.key.toLowerCase() === 'x')
+      ) {
+        setActiveTool(2);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo, handleRedo]);
+
+  const checkSolutionAndComplete = useCallback(
+    async (nextCells: number[]) => {
+      const binary = nextCells.map((v) => (v === 1 ? 1 : 0));
+      if (computeSolutionHash(binary) !== level.solutionHash) return false;
+
+      const finalSec = Math.max(1, elapsedRef.current);
+      const finalHints = hintsUsedRef.current;
+      const stars = computeEarnedStars(finalSec, finalHints, parSeconds);
+
+      const cleaned = nextCells.map((v) => (v === 1 ? 1 : 2));
+      setHistory((h) => ({ ...h, cells: cleaned }));
+      setTrialBaseCells(null);
+      setIsSolved(true);
+      setLastEarnedStars(stars);
+      soundFX.playRevealBloom();
+
+      if (verificationMode && onVerifiedClear) {
+        onVerifiedClear(finalSec);
+        return true;
+      }
+
+      if (level.communityMeta) {
+        const savedNick = getSavedPlayerNickname();
+        submitCommunityClear({
+          levelDbId: level.communityMeta.dbId,
+          clearSeconds: finalSec,
+          hintsUsed: finalHints,
+          solutionHash: level.solutionHash,
+          playerName:
+            finalHints === 0 && savedNick.length >= 2 ? savedNick : undefined,
+          incrementClear: true,
+        }).catch(() => {});
+      }
+
+      let rev = level.reveal ?? null;
+      if (!rev && level.encryptedReveal) {
+        rev = await decryptRevealWithSolution(level.encryptedReveal, binary);
+      }
+      if (!rev) {
+        rev = {
+          title: level.titlePreview || 'Completed Artwork',
+          collection: 'Eligram Vault',
+          palette: ['#FAF8F5', '#1C1917'],
+          colorGrid: binary,
+        };
+      }
+      setActiveReveal(rev);
+      setShowRevealModal(true);
+      return true;
+    },
+    [level, parSeconds, verificationMode, onVerifiedClear]
+  );
+
+  const handleApplyCells = useCallback(
+    (updates: { cell: number; state: CellVal }[]) => {
+      if (isSolved || updates.length === 0) return;
+      setHintOpen(false);
+
+      setHistory((h) => {
+        const prev = h.cells;
+        const next = [...prev];
+        const nextAutoLocked = new Set(h.autoLocked);
+        let changed = false;
+        let placedFill = false;
+        let placedCross = false;
+        const justFilledCells = new Set<number>();
+        const dualExcl =
+          assistProfile !== 'pure' &&
+          isDualExclusiveLevel(level) &&
+          level.topology.kind === 'dual';
+        const dualN =
+          level.topology.kind === 'dual'
+            ? level.topology.width * level.topology.height
+            : 0;
+
+        for (const { cell, state } of updates) {
+          const prevState = next[cell];
+          if (prevState !== state) {
+            next[cell] = state;
+            nextAutoLocked.delete(cell);
+            changed = true;
+            if (state === 1) {
+              placedFill = true;
+              justFilledCells.add(cell);
+            }
+            if (state === 2) placedCross = true;
+
+            if (dualExcl) {
+              const partner = cell < dualN ? cell + dualN : cell - dualN;
+              if (state === 1) {
+                if (next[partner] === 0 || next[partner] === 1) {
+                  next[partner] = 2;
+                  nextAutoLocked.add(partner);
+                }
+              } else if (prevState === 1) {
+                // Un-shading (1 -> 0 or 1 -> 2) cleanly removes the auto-placed × on partner!
+                if (next[partner] === 2 && nextAutoLocked.has(partner)) {
+                  next[partner] = 0;
+                  nextAutoLocked.delete(partner);
+                }
+              }
+            }
+          }
+        }
+
+        if (!changed) return h;
+
+        if (level.communityMeta && !playRecordedRef.current) {
+          playRecordedRef.current = true;
+          recordCommunityPlay(level.communityMeta.dbId).catch(() => {});
+        }
+
+        let autoCrossedLine = false;
+        if (assistProfile !== 'pure' && placedFill) {
+          const boardArr = new Uint8Array(next);
+          for (const line of level.lines) {
+            // Only auto-cross lines touched by this fill stroke (never untouched `0` lines!)
+            if (!line.cells.some((idx) => justFilledCells.has(idx))) continue;
+            const hasEmpty = line.cells.some((idx) => boardArr[idx] === 0);
+            if (!hasEmpty) continue;
+
+            let targetSum: number | undefined = line.totalSum;
+            if (
+              targetSum === undefined &&
+              line.tokens &&
+              line.tokens.every((t) => t.type === 'exact')
+            ) {
+              targetSum = line.tokens.reduce(
+                (s, t) => s + (t.type === 'exact' ? t.length : 0),
+                0
+              );
+            }
+            if (targetSum !== undefined && targetSum > 0) {
+              const curOnes = line.cells.reduce(
+                (s, idx) => s + (boardArr[idx] === 1 ? 1 : 0),
+                0
+              );
+              if (curOnes === targetSum) {
+                const check = propagateLineExact(boardArr, line);
+                if (!check.contradiction) {
+                  for (const idx of line.cells) {
+                    if (next[idx] === 0) {
+                      next[idx] = 2;
+                      boardArr[idx] = 2;
+                      autoCrossedLine = true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (autoCrossedLine) soundFX.playLineComplete();
+        else if (placedFill) soundFX.playFill();
+        else if (placedCross) soundFX.playCross();
+
+        checkSolutionAndComplete(next);
+
+        return {
+          cells: next,
+          autoLocked: nextAutoLocked,
+          past: [
+            ...h.past.slice(-120),
+            { cells: prev, autoLocked: Array.from(h.autoLocked) },
+          ],
+          future: [],
+        };
+      });
+    },
+    [isSolved, assistProfile, level, checkSolutionAndComplete]
+  );
+
+  const executeFullRestart = () => {
+    const freshCells = Array(level.cellCount).fill(0);
+    setIsSolved(false);
+    isSolvedRef.current = false;
+    setElapsed(0);
+    elapsedRef.current = 0;
+    setHintsUsed(0);
+    hintsUsedRef.current = 0;
+    hintChargedStepRef.current = -1;
+    setShowRevealModal(false);
+    setHistory({
+      cells: freshCells,
+      autoLocked: new Set(),
+      past: [],
+      future: [],
+    });
+    setTrialBaseCells(null);
+    setManualStrikes(new Set());
+    setPanOffset({ r: 0, c: 0 });
+    setHintOpen(false);
+    setConfirmingReset(false);
+
+    onSaveProgress(level.id, {
+      status: 'unstarted',
+      cells: freshCells,
+      whatIfStack: [],
+      manualClueStrikes: [],
+      elapsedSeconds: 0,
+      hintsUsed: 0,
+      bestSeconds: initialProgress?.bestSeconds,
+      bestStars: initialProgress?.bestStars ?? lastEarnedStars,
+      unlockedReveal: initialProgress?.unlockedReveal,
+    });
+  };
+
+  const handleResetClick = () => {
+    const hasProgress = cells.some((v) => v !== 0) || elapsed >= 5;
+    if (!hasProgress) {
+      executeFullRestart();
+    } else {
+      setConfirmingReset(true);
+    }
+  };
+
+  // --- Simplified Zero-Confusion Trial Mode ---
+  const startTrialMode = () => {
+    if (isSolved || trialBaseCells !== null) return;
+    setTrialBaseCells([...cells]);
+  };
+
+  const lockInTrialMarks = () => {
+    // Simply turns all temporary teal trial marks into permanent marks!
+    setTrialBaseCells(null);
+  };
+
+  const clearTrialMarks = () => {
+    if (!trialBaseCells) return;
+    const restored = [...trialBaseCells];
+    setTrialBaseCells(null);
+    setHistory((h) => ({
+      cells: restored,
+      autoLocked: deriveInitialAutoLocks(level, restored),
+      past: [
+        ...h.past,
+        { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
+      ],
+      future: [],
+    }));
+  };
+
+  const handleFillCageRemainder = (cage: CageConstraint) => {
+    const updates: { cell: number; state: CellVal }[] = [];
+    for (const idx of cage.cells) {
+      if (cells[idx] === 0) updates.push({ cell: idx, state: 2 });
+    }
+    if (updates.length > 0) {
+      soundFX.playLineComplete();
+      handleApplyCells(updates);
+    }
+  };
+
+  const toggleClueStrike = (lineId: string) => {
+    setManualStrikes((prev) => {
+      const next = new Set(prev);
+      if (next.has(lineId)) next.delete(lineId);
+      else next.add(lineId);
+      return next;
+    });
+  };
+
+  const curHint = telemetry?.nextHint;
+  const hintFocusLines = useMemo(
+    () => new Set(hintOpen && curHint ? curHint.focusLineIds : []),
+    [hintOpen, curHint]
+  );
+  const hintFocusCages = useMemo(
+    () => new Set(hintOpen && curHint ? curHint.focusCageIds : []),
+    [hintOpen, curHint]
+  );
+  const hintPreviewCells = useMemo(() => {
+    const m = new Map<number, 1 | 2>();
+    if (hintOpen && curHint) {
+      curHint.deductions.forEach((d) => m.set(d.cell, d.state));
+    }
+    return m;
+  }, [hintOpen, curHint]);
+
+  const handleToggleHint = () => {
+    if (verificationMode || isSolved || !curHint) return;
+    setHintOpen((prevOpen) => {
+      const nextOpen = !prevOpen;
+      if (nextOpen && hintChargedStepRef.current !== history.past.length) {
+        hintChargedStepRef.current = history.past.length;
+        setHintsUsed((c) => {
+          const nxt = c + 1;
+          hintsUsedRef.current = nxt;
+          return nxt;
+        });
+      }
+      return nextOpen;
+    });
+  };
+
+  const applyCurrentHint = () => {
+    if (!curHint || verificationMode) return;
+    if (hintsUsedRef.current === 0) {
+      setHintsUsed(1);
+      hintsUsedRef.current = 1;
+    }
+    handleApplyCells(
+      curHint.deductions.map((d) => ({ cell: d.cell, state: d.state }))
+    );
+    setHintOpen(false);
+  };
+
+  const liveStars = isSolved
+    ? lastEarnedStars ?? computeEarnedStars(Math.max(1, elapsed), hintsUsed, parSeconds)
+    : computeEarnedStars(elapsed, hintsUsed, parSeconds);
+
+  const canWrapX =
+    level.topology.kind === 'square' && !!level.topology.wrapX;
+  const canWrapY =
+    level.topology.kind === 'square' && !!level.topology.wrapY;
+  const isTorus = canWrapX || canWrapY;
+
+  const minutes = Math.floor(elapsed / 60);
+  const seconds = (elapsed % 60).toString().padStart(2, '0');
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[var(--paper-bg)] text-[var(--ink-primary)]">
+      {/* Top Workspace Header */}
+      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={handleBackClick}
+            className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
+            title="Back to Scrapbook Hub"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold">
+                {verificationMode
+                  ? 'Creator Verification Run'
+                  : isSolved && activeReveal
+                  ? activeReveal.title
+                  : level.communityMeta
+                  ? `${level.communityMeta.shortCode} • ${level.communityMeta.publicTitle}`
+                  : `Puzzle #${level.order}`}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)]">
+                {level.difficulty.label} • Tier {level.difficulty.maxTier}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--ink-muted)]">
+              {level.communityMeta ? `By @${level.communityMeta.creatorName} • ` : ''}
+              {level.topology.kind === 'hex'
+                ? `Hex Radius ${level.topology.radius}`
+                : level.topology.kind === 'dual'
+                ? `Dual ${level.topology.width}×${level.topology.height}`
+                : `${level.topology.width}×${level.topology.height}${
+                    isTorus ? ' Torus ↻' : ''
+                  }`}
+            </p>
+          </div>
+        </div>
+
+        {/* Assist Profile Switcher & Timer */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center rounded-xl p-0.5 bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs">
+            {(['cozy', 'classic', 'pure'] as AssistProfile[]).map((prof) => (
+              <button
+                key={prof}
+                onClick={() => onChangeAssistProfile(prof)}
+                className={`px-2.5 py-1 rounded-lg font-medium capitalize transition ${
+                  assistProfile === prof
+                    ? 'bg-[var(--paper-surface)] text-[var(--ink-primary)] shadow-sm'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {prof === 'cozy'
+                  ? 'Cozy Glow'
+                  : prof === 'classic'
+                  ? 'Classic'
+                  : 'Pure'}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
+            title={`3★ Mastery: Finish (1★) + Zero Hints (1★) + Within ${formatClock(parSeconds)} Time Goal (1★)`}
+          >
+            <span className="font-mono font-semibold tabular-nums">
+              {minutes}:{seconds}
+            </span>
+            {!verificationMode && (
+              <>
+                <span className="text-[var(--ink-muted)] font-mono text-[11px]">
+                  / {formatClock(parSeconds)}
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  {[1, 2, 3].map((n) => (
+                    <Star
+                      key={n}
+                      className={`w-3.5 h-3.5 ${
+                        n <= liveStars
+                          ? 'fill-amber-400 text-amber-500'
+                          : 'text-stone-300 dark:text-zinc-700'
+                      }`}
+                    />
+                  ))}
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            onClick={() => setShowTutorial(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
+            title="How to Play This Puzzle Mode"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            Rules
+          </button>
+
+          {verificationMode ? (
+            <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              0-Hint Verification
+            </span>
+          ) : (
+            <button
+              onClick={handleToggleHint}
+              disabled={isSolved || !curHint}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 text-[var(--accent-amber)] text-xs font-semibold hover:bg-amber-500/25 disabled:opacity-40 transition"
+              title={
+                hintsUsed === 0
+                  ? 'Using a hint deducts 1★ and disqualifies this run from the No-Hint Leaderboard'
+                  : `${hintsUsed} hint(s) used`
+              }
+            >
+              <Lightbulb className="w-3.5 h-3.5" />
+              {hintOpen ? 'Hide Hint' : hintsUsed > 0 ? `Hint (${hintsUsed})` : 'Hint'}
+            </button>
+          )}
+
+          {isSolved && activeReveal && (
+            <button
+              onClick={() => setShowRevealModal(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-semibold"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              View Art
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Mode Rule & Pedagogical Hint Banner */}
+      <div className="px-4 pt-2.5 flex flex-col items-center gap-2">
+        {(level.rules.singleIsland || level.rules.forbid2x2Filled) && telemetry && (
+          <div className="flex flex-wrap items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs">
+            {level.rules.singleIsland && (
+              <span
+                className={`font-semibold ${
+                  telemetry.islandsCount === 1
+                    ? 'text-[var(--accent-primary)]'
+                    : 'text-[var(--ink-primary)]'
+                }`}
+              >
+                Single Island:{' '}
+                {telemetry.islandsCount === 0
+                  ? 'Place first square'
+                  : telemetry.islandsCount === 1
+                  ? '1 Connected Shape ✓'
+                  : `${telemetry.islandsCount} Separate Islands (Must Connect)`}
+              </span>
+            )}
+            {level.rules.forbid2x2Filled && (
+              <span
+                className={`font-mono ${
+                  telemetry.violations2x2.length > 0
+                    ? 'text-[var(--accent-warm)] font-bold'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {telemetry.violations2x2.length > 0
+                  ? '⚠ 2×2 Solid Block Forbidden!'
+                  : 'No 2×2 Solid Blocks ✓'}
+              </span>
+            )}
+          </div>
+        )}
+
+        {trialBaseCells !== null && (
+          <div className="px-3.5 py-1 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-xs font-medium">
+            Trial Mode Active — temporary test marks appear in teal
+          </div>
+        )}
+
+        {hintOpen && curHint && (
+          <div className="max-w-2xl w-full rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="font-bold text-[var(--accent-amber)]">
+                {curHint.title}
+              </div>
+              <p className="text-[var(--ink-primary)] leading-relaxed">
+                {curHint.explanation}
+              </p>
+            </div>
+            <div className="shrink-0 flex items-center gap-1.5">
+              <button
+                onClick={applyCurrentHint}
+                className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)] text-white font-semibold hover:opacity-90 transition"
+              >
+                Apply
+              </button>
+              <button
+                onClick={() => setHintOpen(false)}
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                title="Dismiss Hint"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Main Scrollable / Zoomable Board Stage */}
+      <main className="flex-1 overflow-auto flex items-center justify-center p-4 sm:p-6">
+        {level.topology.kind === 'square' && (
+          <SquareTorusBoard
+            level={level}
+            cells={cells}
+            assistProfile={assistProfile}
+            telemetry={telemetry}
+            whatIfStack={whatIfStack}
+            manualStrikes={manualStrikes}
+            activeTool={activeTool}
+            panOffset={panOffset}
+            zoom={zoom}
+            hintFocusLines={hintFocusLines}
+            hintFocusCages={hintFocusCages}
+            hintPreviewCells={hintPreviewCells}
+            onApplyCells={handleApplyCells}
+            onToggleClueStrike={toggleClueStrike}
+            onFillCageRemainder={handleFillCageRemainder}
+          />
+        )}
+
+        {level.topology.kind === 'hex' && (
+          <HexBoard
+            level={level}
+            cells={cells}
+            assistProfile={assistProfile}
+            telemetry={telemetry}
+            whatIfStack={whatIfStack}
+            manualStrikes={manualStrikes}
+            activeTool={activeTool}
+            zoom={zoom}
+            hintFocusLines={hintFocusLines}
+            hintPreviewCells={hintPreviewCells}
+            onApplyCells={handleApplyCells}
+            onToggleClueStrike={toggleClueStrike}
+          />
+        )}
+
+        {level.topology.kind === 'dual' && (
+          <DualGridBoard
+            level={level}
+            cells={cells}
+            assistProfile={assistProfile}
+            telemetry={telemetry}
+            manualStrikes={manualStrikes}
+            activeTool={activeTool}
+            zoom={zoom}
+            hintFocusLines={hintFocusLines}
+            hintPreviewCells={hintPreviewCells}
+            onApplyCells={handleApplyCells}
+            onToggleClueStrike={toggleClueStrike}
+          />
+        )}
+      </main>
+
+      {/* Bottom Ergonomic Thumb Dock */}
+      <footer className="sticky bottom-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-t border-[var(--paper-border)] px-3 sm:px-6 py-2.5">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          {/* Primary Fill / Cross Toggle */}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setActiveTool(1)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                activeTool === 1
+                  ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                  : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
+              }`}
+            >
+              <span>■</span> Fill (1)
+            </button>
+            <button
+              onClick={() => setActiveTool(2)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                activeTool === 2
+                  ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                  : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
+              }`}
+            >
+              <span>×</span> Cross (2)
+            </button>
+          </div>
+
+          {/* Torus Seam Pan Pad (when Torus active) */}
+          {isTorus && (
+            <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs">
+              <span className="font-mono text-[var(--ink-muted)] mr-1">
+                Pan ↻:
+              </span>
+              {canWrapX && (
+                <>
+                  <button
+                    onClick={() =>
+                      setPanOffset((p) => ({ ...p, c: p.c - 1 }))
+                    }
+                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                    title="Shift Torus Left"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() =>
+                      setPanOffset((p) => ({ ...p, c: p.c + 1 }))
+                    }
+                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                    title="Shift Torus Right"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {canWrapY && (
+                <>
+                  <button
+                    onClick={() =>
+                      setPanOffset((p) => ({ ...p, r: p.r - 1 }))
+                    }
+                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                    title="Shift Torus Up"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() =>
+                      setPanOffset((p) => ({ ...p, r: p.r + 1 }))
+                    }
+                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                    title="Shift Torus Down"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Clean Trial Mode Controls */}
+          <div className="flex items-center gap-1.5">
+            {trialBaseCells === null ? (
+              <button
+                onClick={startTrialMode}
+                disabled={isSolved}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
+                title="Sketch temporary teal test marks that you can clear or lock in anytime"
+              >
+                <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                Trial Mode
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs">
+                <button
+                  onClick={lockInTrialMarks}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-700 transition"
+                  title="Convert temporary teal marks into permanent marks"
+                >
+                  <Check className="w-3.5 h-3.5" /> Lock In
+                </button>
+                <button
+                  onClick={clearTrialMarks}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-[var(--ink-primary)] font-semibold hover:bg-[var(--paper-elevated)] transition"
+                  title="Erase all temporary trial marks back to your confirmed board"
+                >
+                  <X className="w-3.5 h-3.5" /> Clear Trial
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Fast Spam-Ready Undo / Redo / Zoom / Reset */}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleUndo}
+              disabled={history.past.length === 0 || isSolved}
+              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:scale-95 disabled:opacity-35 transition-transform"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleRedo}
+              disabled={history.future.length === 0 || isSolved}
+              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:scale-95 disabled:opacity-35 transition-transform"
+              title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))}
+              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
+              title="Zoom Out"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
+              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
+              title="Zoom In"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            {confirmingReset ? (
+              <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs">
+                <button
+                  onClick={executeFullRestart}
+                  className="px-2 py-1 rounded-lg bg-rose-600 text-white font-semibold"
+                >
+                  Restart 0:00
+                </button>
+                <button
+                  onClick={() => setConfirmingReset(false)}
+                  className="px-1.5 py-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={handleResetClick}
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                title="Restart Puzzle & Timer (0:00)"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      {showTutorial && (
+        <ModeTutorialModal
+          category={tutorialCategory}
+          level={level}
+          verificationMode={verificationMode}
+          onClose={() => {
+            if (!verificationMode) {
+              onMarkTutorialSeen(tutorialCategory);
+            }
+            setShowTutorial(false);
+          }}
+        />
+      )}
+
+      {showRevealModal && activeReveal && (
+        <PixelArtRevealModal
+          level={level}
+          reveal={activeReveal}
+          elapsedSeconds={Math.max(1, elapsed)}
+          hintsUsed={hintsUsed}
+          earnedStars={lastEarnedStars}
+          closeLabel={closeLabel}
+          initialLiked={initialLiked}
+          isBookmarked={isBookmarked}
+          onLikeToggled={onLikeToggled}
+          onToggleBookmark={onToggleBookmark}
+          onReplayLevel={executeFullRestart}
+          onCloseToHub={onBack}
+          onNextLevel={onNextLevel}
+        />
+      )}
+    </div>
+  );
+};
