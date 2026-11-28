@@ -1,4 +1,4 @@
-import { EligramLevel } from '../types/eligram';
+import { EligramLevel, LevelProgress } from '../types/eligram';
 
 /**
  * Computes the fair target Par Time (in seconds) required to earn the Time Star.
@@ -50,4 +50,120 @@ export function formatClock(sec: number): string {
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Resolves the authoritative personal-best star rating and time when completing a puzzle:
+ * - Higher star mastery (e.g. upgrading a hint-assisted 2★ run to a 0-hint 3★ run)
+ *   always supersedes a lower-star clear's time so hint-assisted runs never pollute 3★ PBs.
+ * - Equal star mastery keeps the faster (minimum) solve time.
+ */
+export function resolveBestRecord(
+  prevProgress: LevelProgress | undefined,
+  runSeconds: number,
+  runStars: 1 | 2 | 3
+): { bestSeconds: number; bestStars: 1 | 2 | 3 } {
+  const cleanSec = Math.max(1, Math.floor(runSeconds));
+  const hadGenuinePriorSolve =
+    prevProgress?.status === 'solved' ||
+    (prevProgress?.unlockedReveal !== undefined &&
+      prevProgress?.bestSeconds !== undefined);
+
+  if (!hadGenuinePriorSolve || prevProgress?.bestSeconds === undefined) {
+    return { bestSeconds: cleanSec, bestStars: runStars };
+  }
+
+  const prevStars = prevProgress.bestStars ?? 1;
+  const prevBestSec = Math.max(1, Math.floor(prevProgress.bestSeconds));
+
+  if (runStars > prevStars) {
+    return { bestSeconds: cleanSec, bestStars: runStars };
+  }
+  if (runStars === prevStars) {
+    return {
+      bestSeconds: Math.min(cleanSec, prevBestSec),
+      bestStars: prevStars,
+    };
+  }
+  return { bestSeconds: prevBestSec, bestStars: prevStars };
+}
+
+/**
+ * One-time repair for save data affected by the unkeyed "Next Level" transition leak,
+ * where advancing from Puzzle N to Puzzle N+1 copied Puzzle N's clear time into
+ * Puzzle N+1's initial `bestSeconds` while keeping Puzzle N+1's true solve time
+ * intact in `elapsedSeconds`.
+ */
+export function repairTimerLeakProgress(
+  progressByLevel: Record<string, LevelProgress>,
+  allLevels: EligramLevel[]
+): Record<string, LevelProgress> {
+  const levelIndexMap = new Map<string, number>();
+  allLevels.forEach((l, i) => levelIndexMap.set(l.id, i));
+
+  const repaired: Record<string, LevelProgress> = {};
+  for (const [levelId, prog] of Object.entries(progressByLevel)) {
+    if (!prog) continue;
+
+    if (prog.status !== 'solved') {
+      if (
+        !prog.unlockedReveal &&
+        (prog.bestSeconds !== undefined || prog.bestStars !== undefined)
+      ) {
+        repaired[levelId] = {
+          ...prog,
+          bestSeconds: undefined,
+          bestStars: undefined,
+          solvedAt: undefined,
+        };
+      } else {
+        repaired[levelId] = prog;
+      }
+      continue;
+    }
+
+    const idx = levelIndexMap.get(levelId);
+    const lvl = idx !== undefined ? allLevels[idx] : undefined;
+    const prevLvl = idx !== undefined && idx > 0 ? allLevels[idx - 1] : undefined;
+    const origPrevProg = prevLvl ? progressByLevel[prevLvl.id] : undefined;
+
+    const realElapsed = Math.max(
+      1,
+      Math.floor(prog.elapsedSeconds || prog.bestSeconds || 1)
+    );
+    const curBest = prog.bestSeconds;
+
+    const leakedFromPrev =
+      origPrevProg !== undefined &&
+      curBest !== undefined &&
+      curBest < realElapsed &&
+      (curBest === origPrevProg.elapsedSeconds ||
+        curBest === origPrevProg.bestSeconds);
+
+    const impossiblyFastGhost =
+      lvl !== undefined &&
+      curBest !== undefined &&
+      curBest < realElapsed &&
+      lvl.cellCount >= 64 &&
+      curBest < Math.max(10, Math.floor(lvl.cellCount * 0.25));
+
+    if (leakedFromPrev || impossiblyFastGhost || curBest === undefined) {
+      const par = lvl ? getLevelParSeconds(lvl) : 120;
+      const trueStars = computeEarnedStars(
+        realElapsed,
+        prog.hintsUsed ?? 0,
+        par
+      );
+      repaired[levelId] = {
+        ...prog,
+        elapsedSeconds: realElapsed,
+        bestSeconds: realElapsed,
+        bestStars: trueStars,
+      };
+    } else {
+      repaired[levelId] = prog;
+    }
+  }
+
+  return repaired;
 }

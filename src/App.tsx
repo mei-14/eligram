@@ -12,6 +12,7 @@ import {
   persistSaveState,
 } from './storage/saveStore';
 import { soundFX } from './utils/sound';
+import { repairTimerLeakProgress } from './utils/mastery';
 import { ScrapbookHub } from './components/hub/ScrapbookHub';
 import type { CommunityLevelRecord } from './services/communityService';
 
@@ -57,7 +58,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     loadSaveState().then((st) => {
       // One-time reset of all Torus puzzles after upgrading them to full 2-axis (X + Y) wrapping
-      const nextProgress = { ...st.progressByLevel };
+      let nextProgress = { ...st.progressByLevel };
       let nextSeen = st.seenTutorials ?? [];
       if (!st.torusV2ResetDone) {
         for (const id of [
@@ -71,12 +72,20 @@ export const App: React.FC = () => {
         nextSeen = nextSeen.filter((t) => t !== 'torus');
       }
 
+      if (!st.timerLeakRepairV1Done) {
+        nextProgress = repairTimerLeakProgress(nextProgress, [
+          ...BUILTIN_CAMPAIGN_LEVELS,
+          ...st.customLevels,
+        ]);
+      }
+
       const needsCustomCalibration =
         !st.customDifficultyCalibrated && st.customLevels.length > 0;
 
       const updated: EligramSaveState = {
         ...st,
         torusV2ResetDone: true,
+        timerLeakRepairV1Done: true,
         customDifficultyCalibrated: !needsCustomCalibration,
         seenTutorials: nextSeen,
         progressByLevel: nextProgress,
@@ -310,6 +319,7 @@ export const App: React.FC = () => {
       return (
         <Suspense fallback={<ScreenFallback />}>
           <PuzzleWorkspace
+            key={`comm_${commRec.id}`}
             level={commLevel}
             initialProgress={saveState.progressByLevel[commLevel.id]}
             assistProfile={saveState.assistProfile}
@@ -361,6 +371,7 @@ export const App: React.FC = () => {
     return (
       <Suspense fallback={<ScreenFallback />}>
         <PuzzleWorkspace
+          key={activeLevel.id}
           level={activeLevel}
           initialProgress={saveState.progressByLevel[activeLevel.id]}
           assistProfile={saveState.assistProfile}

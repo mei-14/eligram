@@ -501,11 +501,15 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                               ? 'Custom Puzzle'
                               : `3★ under ${formatClock(parSecs)}`}
                           </span>
-                          {solved && prog?.bestSeconds !== undefined && (
-                            <span className="font-mono shrink-0">
-                              {formatClock(prog.bestSeconds)}
-                            </span>
-                          )}
+                          {solved &&
+                            (prog?.bestSeconds ?? prog?.elapsedSeconds) !==
+                              undefined && (
+                              <span className="font-mono shrink-0">
+                                {formatClock(
+                                  prog?.bestSeconds ?? prog?.elapsedSeconds ?? 0
+                                )}
+                              </span>
+                            )}
                         </div>
                       </div>
                     </div>

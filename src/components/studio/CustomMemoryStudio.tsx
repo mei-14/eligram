@@ -689,6 +689,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
   if (isPlaytestingVerify) {
     return (
       <PuzzleWorkspace
+        key={`verify_${verificationFingerprint}`}
         level={draftLevel}
         assistProfile={assistProfile}
         seenTutorials={seenTutorials}

@@ -27,6 +27,7 @@ import {
   computeEarnedStars,
   formatClock,
   getLevelParSeconds,
+  resolveBestRecord,
 } from '../../utils/mastery';
 import {
   getSavedPlayerNickname,
@@ -149,6 +150,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     };
   });
   const cells = history.cells;
+  const historyRef = useRef<BoardHistory>(history);
+  historyRef.current = history;
+
+  const mountedLevelIdRef = useRef<string>(level.id);
+  const initialProgressRef = useRef<LevelProgress | undefined>(initialProgress);
+  initialProgressRef.current = initialProgress;
+  const solvedSnapshotRef = useRef<LevelProgress | null>(null);
 
   // Single simplified Trial Mode snapshot (null = normal ink, number[] = pre-trial confirmed board)
   const [trialBaseCells, setTrialBaseCells] = useState<number[] | null>(() =>
@@ -205,30 +213,55 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     [trialBaseCells]
   );
 
-  // Reset state if level changes
+  const accumulatedMsRef = useRef<number>(
+    (initialProgress?.elapsedSeconds ?? 0) * 1000
+  );
+  const activeSinceMsRef = useRef<number | null>(null);
+
+  const getLiveElapsedSeconds = useCallback((): number => {
+    const extra =
+      activeSinceMsRef.current !== null
+        ? Math.max(0, performance.now() - activeSinceMsRef.current)
+        : 0;
+    return Math.floor((accumulatedMsRef.current + extra) / 1000);
+  }, []);
+
+  // Reset state if level changes without remounting
   useEffect(() => {
+    if (mountedLevelIdRef.current === level.id) return;
+    mountedLevelIdRef.current = level.id;
+    solvedSnapshotRef.current = null;
     const startCells =
       initialProgress?.cells && initialProgress.cells.length === level.cellCount
         ? [...initialProgress.cells]
         : Array(level.cellCount).fill(0);
-    setHistory({
+    const freshHistory: BoardHistory = {
       cells: startCells,
       autoLocked: deriveInitialAutoLocks(level, startCells),
       past: [],
       future: [],
-    });
+    };
+    historyRef.current = freshHistory;
+    setHistory(freshHistory);
     setTrialBaseCells(
       initialProgress?.whatIfStack && initialProgress.whatIfStack.length > 0
         ? [...initialProgress.whatIfStack[0].snapshotCells]
         : null
     );
     setManualStrikes(new Set(initialProgress?.manualClueStrikes ?? []));
-    setElapsed(initialProgress?.elapsedSeconds ?? 0);
+    const startSec = initialProgress?.elapsedSeconds ?? 0;
+    accumulatedMsRef.current = startSec * 1000;
+    activeSinceMsRef.current = null;
+    elapsedRef.current = startSec;
+    setElapsed(startSec);
     setHintsUsed(initialProgress?.hintsUsed ?? 0);
+    hintsUsedRef.current = initialProgress?.hintsUsed ?? 0;
     setLastEarnedStars(initialProgress?.bestStars);
     hintChargedStepRef.current = -1;
     playRecordedRef.current = false;
-    setIsSolved(initialProgress?.status === 'solved');
+    const alreadySolved = initialProgress?.status === 'solved';
+    isSolvedRef.current = alreadySolved;
+    setIsSolved(alreadySolved);
     setActiveReveal(initialProgress?.unlockedReveal ?? level.reveal ?? null);
     setShowRevealModal(false);
     setPanOffset({ r: 0, c: 0 });
@@ -238,14 +271,62 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     setShowTutorial(!verificationMode && !seenTutorials.includes(cat));
   }, [level.id]);
 
-  // Live 1-second timer while unsolved (paused while reading tutorial!)
+  // Exact wall-clock timer while unsolved & visible (pauses cleanly on Rules modal or hidden tab)
   useEffect(() => {
-    if (isSolved || showTutorial) return;
+    if (isSolved || showTutorial) {
+      if (activeSinceMsRef.current !== null) {
+        accumulatedMsRef.current += Math.max(
+          0,
+          performance.now() - activeSinceMsRef.current
+        );
+        activeSinceMsRef.current = null;
+      }
+      return;
+    }
+
+    const pauseClock = () => {
+      if (activeSinceMsRef.current !== null) {
+        accumulatedMsRef.current += Math.max(
+          0,
+          performance.now() - activeSinceMsRef.current
+        );
+        activeSinceMsRef.current = null;
+        const sec = Math.floor(accumulatedMsRef.current / 1000);
+        elapsedRef.current = sec;
+        setElapsed((prev) => (prev === sec ? prev : sec));
+      }
+    };
+
+    const resumeClock = () => {
+      if (
+        document.visibilityState !== 'hidden' &&
+        activeSinceMsRef.current === null
+      ) {
+        activeSinceMsRef.current = performance.now();
+      }
+    };
+
+    resumeClock();
+
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') pauseClock();
+      else resumeClock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
     const t = setInterval(() => {
-      setElapsed((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(t);
-  }, [isSolved, showTutorial]);
+      if (activeSinceMsRef.current === null) return;
+      const sec = getLiveElapsedSeconds();
+      elapsedRef.current = sec;
+      setElapsed((prev) => (prev === sec ? prev : sec));
+    }, 250);
+
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+      pauseClock();
+    };
+  }, [isSolved, showTutorial, getLiveElapsedSeconds]);
 
   // Debounced off-thread solver telemetry so spamming Undo/Redo stays silky-smooth
   useEffect(() => {
@@ -277,17 +358,37 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
   const buildProgressSnapshot = useCallback(
     (overrideElapsed?: number): LevelProgress => {
-      const curSec = overrideElapsed ?? elapsedRef.current;
+      if (solvedSnapshotRef.current && isSolvedRef.current) {
+        return solvedSnapshotRef.current;
+      }
+      const curSec =
+        overrideElapsed ??
+        (isSolvedRef.current ? elapsedRef.current : getLiveElapsedSeconds());
       const curHints = hintsUsedRef.current;
       const anyMark = cells.some((v) => v !== 0);
       const status = isSolved ? 'solved' : anyMark ? 'in_progress' : 'unstarted';
-      const runStars = isSolved
-        ? computeEarnedStars(Math.max(1, curSec), curHints, parSeconds)
-        : undefined;
-      const bestStars =
-        runStars !== undefined
-          ? (Math.max(initialProgress?.bestStars ?? 0, runStars) as 1 | 2 | 3)
-          : initialProgress?.bestStars;
+      const hadGenuinePriorSolve =
+        initialProgress?.status === 'solved' ||
+        (initialProgress?.unlockedReveal !== undefined &&
+          initialProgress?.bestSeconds !== undefined);
+
+      if (isSolved) {
+        const finalSec = Math.max(1, curSec);
+        const runStars = computeEarnedStars(finalSec, curHints, parSeconds);
+        const best = resolveBestRecord(initialProgress, finalSec, runStars);
+        return {
+          status: 'solved',
+          cells,
+          whatIfStack,
+          manualClueStrikes: Array.from(manualStrikes),
+          elapsedSeconds: finalSec,
+          hintsUsed: curHints,
+          bestSeconds: best.bestSeconds,
+          bestStars: best.bestStars,
+          solvedAt: initialProgress?.solvedAt ?? new Date().toISOString(),
+          unlockedReveal: activeReveal ?? level.reveal,
+        };
+      }
 
       return {
         status,
@@ -296,14 +397,14 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         manualClueStrikes: Array.from(manualStrikes),
         elapsedSeconds: curSec,
         hintsUsed: curHints,
-        bestSeconds: isSolved
-          ? Math.min(Math.max(1, curSec), initialProgress?.bestSeconds ?? Math.max(1, curSec))
-          : initialProgress?.bestSeconds,
-        bestStars,
-        solvedAt: isSolved
-          ? initialProgress?.solvedAt ?? new Date().toISOString()
+        bestSeconds: hadGenuinePriorSolve
+          ? initialProgress?.bestSeconds
           : undefined,
-        unlockedReveal: isSolved ? activeReveal ?? level.reveal : undefined,
+        bestStars: hadGenuinePriorSolve ? initialProgress?.bestStars : undefined,
+        solvedAt: hadGenuinePriorSolve ? initialProgress?.solvedAt : undefined,
+        unlockedReveal: hadGenuinePriorSolve
+          ? initialProgress?.unlockedReveal
+          : undefined,
       };
     },
     [
@@ -314,31 +415,53 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       activeReveal,
       level.reveal,
       parSeconds,
-      initialProgress?.bestSeconds,
-      initialProgress?.bestStars,
-      initialProgress?.solvedAt,
+      initialProgress,
+      getLiveElapsedSeconds,
     ]
   );
 
   const latestSnapshotGetterRef = useRef(buildProgressSnapshot);
   latestSnapshotGetterRef.current = buildProgressSnapshot;
 
-  // Debounced save on board actions
+  // Debounced save on board actions (strictly scoped to mounted level.id)
   useEffect(() => {
-    if (isSolved) {
-      onSaveProgress(level.id, buildProgressSnapshot());
-      return;
-    }
+    if (mountedLevelIdRef.current !== level.id) return;
+    if (isSolved) return;
     const saveTimer = setTimeout(() => {
-      onSaveProgress(level.id, latestSnapshotGetterRef.current());
+      if (mountedLevelIdRef.current !== level.id || isSolvedRef.current) return;
+      const snap = latestSnapshotGetterRef.current();
+      if (
+        snap.status === 'unstarted' &&
+        snap.elapsedSeconds === 0 &&
+        !initialProgressRef.current
+      ) {
+        return;
+      }
+      onSaveProgress(level.id, snap);
     }, 350);
     return () => clearTimeout(saveTimer);
-  }, [cells, whatIfStack, manualStrikes, isSolved, activeReveal, level.id]);
+  }, [cells, whatIfStack, manualStrikes, isSolved, level.id, onSaveProgress]);
 
   // Periodic 10s checkpoint + tab hide/refresh + unmount flush so thinking time is NEVER lost
   useEffect(() => {
+    const boundLevelId = level.id;
     const flushNow = () => {
-      onSaveProgress(level.id, latestSnapshotGetterRef.current());
+      if (mountedLevelIdRef.current !== boundLevelId) return;
+      if (isSolvedRef.current) {
+        if (solvedSnapshotRef.current) {
+          onSaveProgress(boundLevelId, solvedSnapshotRef.current);
+        }
+        return;
+      }
+      const snap = latestSnapshotGetterRef.current();
+      if (
+        snap.status === 'unstarted' &&
+        snap.elapsedSeconds === 0 &&
+        !initialProgressRef.current
+      ) {
+        return;
+      }
+      onSaveProgress(boundLevelId, snap);
     };
     const checkpoint = setInterval(() => {
       if (!isSolvedRef.current) flushNow();
@@ -358,45 +481,58 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   }, [level.id, onSaveProgress]);
 
   const handleBackClick = useCallback(() => {
-    onSaveProgress(level.id, latestSnapshotGetterRef.current());
+    if (isSolvedRef.current && solvedSnapshotRef.current) {
+      onSaveProgress(level.id, solvedSnapshotRef.current);
+    } else {
+      const snap = latestSnapshotGetterRef.current();
+      if (
+        snap.status !== 'unstarted' ||
+        snap.elapsedSeconds > 0 ||
+        initialProgressRef.current !== undefined
+      ) {
+        onSaveProgress(level.id, snap);
+      }
+    }
     onBack();
   }, [level.id, onSaveProgress, onBack]);
 
   const handleUndo = useCallback(() => {
-    if (isSolved) return;
+    if (isSolvedRef.current) return;
     setHintOpen(false);
-    setHistory((h) => {
-      if (h.past.length === 0) return h;
-      const prevSnap = h.past[h.past.length - 1];
-      return {
-        cells: prevSnap.cells,
-        autoLocked: new Set(prevSnap.autoLocked),
-        past: h.past.slice(0, -1),
-        future: [
-          ...h.future,
-          { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
-        ],
-      };
-    });
-  }, [isSolved]);
+    const h = historyRef.current;
+    if (h.past.length === 0) return;
+    const prevSnap = h.past[h.past.length - 1];
+    const nextHist: BoardHistory = {
+      cells: prevSnap.cells,
+      autoLocked: new Set(prevSnap.autoLocked),
+      past: h.past.slice(0, -1),
+      future: [
+        ...h.future,
+        { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
+      ],
+    };
+    historyRef.current = nextHist;
+    setHistory(nextHist);
+  }, []);
 
   const handleRedo = useCallback(() => {
-    if (isSolved) return;
+    if (isSolvedRef.current) return;
     setHintOpen(false);
-    setHistory((h) => {
-      if (h.future.length === 0) return h;
-      const nxtSnap = h.future[h.future.length - 1];
-      return {
-        cells: nxtSnap.cells,
-        autoLocked: new Set(nxtSnap.autoLocked),
-        past: [
-          ...h.past,
-          { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
-        ],
-        future: h.future.slice(0, -1),
-      };
-    });
-  }, [isSolved]);
+    const h = historyRef.current;
+    if (h.future.length === 0) return;
+    const nxtSnap = h.future[h.future.length - 1];
+    const nextHist: BoardHistory = {
+      cells: nxtSnap.cells,
+      autoLocked: new Set(nxtSnap.autoLocked),
+      past: [
+        ...h.past,
+        { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
+      ],
+      future: h.future.slice(0, -1),
+    };
+    historyRef.current = nextHist;
+    setHistory(nextHist);
+  }, []);
 
   // Stable keyboard shortcuts (supports fast OS key-repeat on Ctrl+Z / Ctrl+Y)
   useEffect(() => {
@@ -426,19 +562,44 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [handleUndo, handleRedo]);
 
+  const manualStrikesRef = useRef<Set<string>>(manualStrikes);
+  manualStrikesRef.current = manualStrikes;
+
   const checkSolutionAndComplete = useCallback(
     async (nextCells: number[]) => {
+      if (isSolvedRef.current) return false;
       const binary = nextCells.map((v) => (v === 1 ? 1 : 0));
       if (computeSolutionHash(binary) !== level.solutionHash) return false;
 
-      const finalSec = Math.max(1, elapsedRef.current);
+      // Freeze exact active wall-clock solve duration immediately
+      if (activeSinceMsRef.current !== null) {
+        accumulatedMsRef.current += Math.max(
+          0,
+          performance.now() - activeSinceMsRef.current
+        );
+        activeSinceMsRef.current = null;
+      }
+      const finalSec = Math.max(
+        1,
+        Math.floor(accumulatedMsRef.current / 1000)
+      );
+      accumulatedMsRef.current = finalSec * 1000;
+      elapsedRef.current = finalSec;
+      setElapsed(finalSec);
+
       const finalHints = hintsUsedRef.current;
       const stars = computeEarnedStars(finalSec, finalHints, parSeconds);
 
       const cleaned = nextCells.map((v) => (v === 1 ? 1 : 2));
-      setHistory((h) => ({ ...h, cells: cleaned }));
-      setTrialBaseCells(null);
+      isSolvedRef.current = true;
       setIsSolved(true);
+      const solvedHist: BoardHistory = {
+        ...historyRef.current,
+        cells: cleaned,
+      };
+      historyRef.current = solvedHist;
+      setHistory(solvedHist);
+      setTrialBaseCells(null);
       setLastEarnedStars(stars);
       soundFX.playRevealBloom();
 
@@ -472,149 +633,182 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           colorGrid: binary,
         };
       }
+
+      const prevProg = initialProgressRef.current;
+      const best = resolveBestRecord(prevProg, finalSec, stars);
+      const solvedSnap: LevelProgress = {
+        status: 'solved',
+        cells: cleaned,
+        whatIfStack: [],
+        manualClueStrikes: Array.from(manualStrikesRef.current),
+        elapsedSeconds: finalSec,
+        hintsUsed: finalHints,
+        bestSeconds: best.bestSeconds,
+        bestStars: best.bestStars,
+        solvedAt: prevProg?.solvedAt ?? new Date().toISOString(),
+        unlockedReveal: rev,
+      };
+      solvedSnapshotRef.current = solvedSnap;
+      if (mountedLevelIdRef.current === level.id) {
+        onSaveProgress(level.id, solvedSnap);
+      }
+
       setActiveReveal(rev);
       setShowRevealModal(true);
       return true;
     },
-    [level, parSeconds, verificationMode, onVerifiedClear]
+    [level, parSeconds, verificationMode, onVerifiedClear, onSaveProgress]
   );
 
   const handleApplyCells = useCallback(
     (updates: { cell: number; state: CellVal }[]) => {
-      if (isSolved || updates.length === 0) return;
+      if (isSolvedRef.current || updates.length === 0) return;
       setHintOpen(false);
 
-      setHistory((h) => {
-        const prev = h.cells;
-        const next = [...prev];
-        const nextAutoLocked = new Set(h.autoLocked);
-        let changed = false;
-        let placedFill = false;
-        let placedCross = false;
-        const justFilledCells = new Set<number>();
-        const dualExcl =
-          assistProfile !== 'pure' &&
-          isDualExclusiveLevel(level) &&
-          level.topology.kind === 'dual';
-        const dualN =
-          level.topology.kind === 'dual'
-            ? level.topology.width * level.topology.height
-            : 0;
+      const h = historyRef.current;
+      const prev = h.cells;
+      const next = [...prev];
+      const nextAutoLocked = new Set(h.autoLocked);
+      let changed = false;
+      let placedFill = false;
+      let placedCross = false;
+      const justFilledCells = new Set<number>();
+      const dualExcl =
+        assistProfile !== 'pure' &&
+        isDualExclusiveLevel(level) &&
+        level.topology.kind === 'dual';
+      const dualN =
+        level.topology.kind === 'dual'
+          ? level.topology.width * level.topology.height
+          : 0;
 
-        for (const { cell, state } of updates) {
-          const prevState = next[cell];
-          if (prevState !== state) {
-            next[cell] = state;
-            nextAutoLocked.delete(cell);
-            changed = true;
+      for (const { cell, state } of updates) {
+        const prevState = next[cell];
+        if (prevState !== state) {
+          next[cell] = state;
+          nextAutoLocked.delete(cell);
+          changed = true;
+          if (state === 1) {
+            placedFill = true;
+            justFilledCells.add(cell);
+          }
+          if (state === 2) placedCross = true;
+
+          if (dualExcl) {
+            const partner = cell < dualN ? cell + dualN : cell - dualN;
             if (state === 1) {
-              placedFill = true;
-              justFilledCells.add(cell);
-            }
-            if (state === 2) placedCross = true;
-
-            if (dualExcl) {
-              const partner = cell < dualN ? cell + dualN : cell - dualN;
-              if (state === 1) {
-                if (next[partner] === 0 || next[partner] === 1) {
-                  next[partner] = 2;
-                  nextAutoLocked.add(partner);
-                }
-              } else if (prevState === 1) {
-                // Un-shading (1 -> 0 or 1 -> 2) cleanly removes the auto-placed × on partner!
-                if (next[partner] === 2 && nextAutoLocked.has(partner)) {
-                  next[partner] = 0;
-                  nextAutoLocked.delete(partner);
-                }
+              if (next[partner] === 0 || next[partner] === 1) {
+                next[partner] = 2;
+                nextAutoLocked.add(partner);
+              }
+            } else if (prevState === 1) {
+              if (next[partner] === 2 && nextAutoLocked.has(partner)) {
+                next[partner] = 0;
+                nextAutoLocked.delete(partner);
               }
             }
           }
         }
+      }
 
-        if (!changed) return h;
+      if (!changed) return;
 
-        if (level.communityMeta && !playRecordedRef.current) {
-          playRecordedRef.current = true;
-          recordCommunityPlay(level.communityMeta.dbId).catch(() => {});
-        }
+      if (level.communityMeta && !playRecordedRef.current) {
+        playRecordedRef.current = true;
+        recordCommunityPlay(level.communityMeta.dbId).catch(() => {});
+      }
 
-        let autoCrossedLine = false;
-        if (assistProfile !== 'pure' && placedFill) {
-          const boardArr = new Uint8Array(next);
-          for (const line of level.lines) {
-            // Only auto-cross lines touched by this fill stroke (never untouched `0` lines!)
-            if (!line.cells.some((idx) => justFilledCells.has(idx))) continue;
-            const hasEmpty = line.cells.some((idx) => boardArr[idx] === 0);
-            if (!hasEmpty) continue;
+      let autoCrossedLine = false;
+      if (assistProfile !== 'pure' && placedFill) {
+        const boardArr = new Uint8Array(next);
+        for (const line of level.lines) {
+          if (!line.cells.some((idx) => justFilledCells.has(idx))) continue;
+          const hasEmpty = line.cells.some((idx) => boardArr[idx] === 0);
+          if (!hasEmpty) continue;
 
-            let targetSum: number | undefined = line.totalSum;
-            if (
-              targetSum === undefined &&
-              line.tokens &&
-              line.tokens.every((t) => t.type === 'exact')
-            ) {
-              targetSum = line.tokens.reduce(
-                (s, t) => s + (t.type === 'exact' ? t.length : 0),
-                0
-              );
-            }
-            if (targetSum !== undefined && targetSum > 0) {
-              const curOnes = line.cells.reduce(
-                (s, idx) => s + (boardArr[idx] === 1 ? 1 : 0),
-                0
-              );
-              if (curOnes === targetSum) {
-                const check = propagateLineExact(boardArr, line);
-                if (!check.contradiction) {
-                  for (const idx of line.cells) {
-                    if (next[idx] === 0) {
-                      next[idx] = 2;
-                      boardArr[idx] = 2;
-                      autoCrossedLine = true;
-                    }
+          let targetSum: number | undefined = line.totalSum;
+          if (
+            targetSum === undefined &&
+            line.tokens &&
+            line.tokens.every((t) => t.type === 'exact')
+          ) {
+            targetSum = line.tokens.reduce(
+              (s, t) => s + (t.type === 'exact' ? t.length : 0),
+              0
+            );
+          }
+          if (targetSum !== undefined && targetSum > 0) {
+            const curOnes = line.cells.reduce(
+              (s, idx) => s + (boardArr[idx] === 1 ? 1 : 0),
+              0
+            );
+            if (curOnes === targetSum) {
+              const check = propagateLineExact(boardArr, line);
+              if (!check.contradiction) {
+                for (const idx of line.cells) {
+                  if (next[idx] === 0) {
+                    next[idx] = 2;
+                    boardArr[idx] = 2;
+                    autoCrossedLine = true;
                   }
                 }
               }
             }
           }
         }
+      }
 
-        if (autoCrossedLine) soundFX.playLineComplete();
-        else if (placedFill) soundFX.playFill();
-        else if (placedCross) soundFX.playCross();
+      const nextHist: BoardHistory = {
+        cells: next,
+        autoLocked: nextAutoLocked,
+        past: [
+          ...h.past.slice(-120),
+          { cells: prev, autoLocked: Array.from(h.autoLocked) },
+        ],
+        future: [],
+      };
+      historyRef.current = nextHist;
+      setHistory(nextHist);
 
-        checkSolutionAndComplete(next);
+      if (autoCrossedLine) soundFX.playLineComplete();
+      else if (placedFill) soundFX.playFill();
+      else if (placedCross) soundFX.playCross();
 
-        return {
-          cells: next,
-          autoLocked: nextAutoLocked,
-          past: [
-            ...h.past.slice(-120),
-            { cells: prev, autoLocked: Array.from(h.autoLocked) },
-          ],
-          future: [],
-        };
-      });
+      void checkSolutionAndComplete(next);
     },
-    [isSolved, assistProfile, level, checkSolutionAndComplete]
+    [assistProfile, level, checkSolutionAndComplete]
   );
 
   const executeFullRestart = () => {
     const freshCells = Array(level.cellCount).fill(0);
-    setIsSolved(false);
+    const prevProg = initialProgressRef.current;
+    const hadPriorSolve =
+      prevProg?.status === 'solved' ||
+      (prevProg?.unlockedReveal !== undefined &&
+        prevProg?.bestSeconds !== undefined);
+
+    solvedSnapshotRef.current = null;
     isSolvedRef.current = false;
-    setElapsed(0);
+    setIsSolved(false);
+    accumulatedMsRef.current = 0;
+    activeSinceMsRef.current =
+      !showTutorial && document.visibilityState !== 'hidden'
+        ? performance.now()
+        : null;
     elapsedRef.current = 0;
-    setHintsUsed(0);
+    setElapsed(0);
     hintsUsedRef.current = 0;
+    setHintsUsed(0);
     hintChargedStepRef.current = -1;
     setShowRevealModal(false);
-    setHistory({
+    const resetHist: BoardHistory = {
       cells: freshCells,
       autoLocked: new Set(),
       past: [],
       future: [],
-    });
+    };
+    historyRef.current = resetHist;
+    setHistory(resetHist);
     setTrialBaseCells(null);
     setManualStrikes(new Set());
     setPanOffset({ r: 0, c: 0 });
@@ -628,9 +822,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       manualClueStrikes: [],
       elapsedSeconds: 0,
       hintsUsed: 0,
-      bestSeconds: initialProgress?.bestSeconds,
-      bestStars: initialProgress?.bestStars ?? lastEarnedStars,
-      unlockedReveal: initialProgress?.unlockedReveal,
+      bestSeconds: hadPriorSolve ? prevProg?.bestSeconds : undefined,
+      bestStars: hadPriorSolve ? prevProg?.bestStars : undefined,
+      solvedAt: hadPriorSolve ? prevProg?.solvedAt : undefined,
+      unlockedReveal: hadPriorSolve ? prevProg?.unlockedReveal : undefined,
     });
   };
 
@@ -658,7 +853,8 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     if (!trialBaseCells) return;
     const restored = [...trialBaseCells];
     setTrialBaseCells(null);
-    setHistory((h) => ({
+    const h = historyRef.current;
+    const nextHist: BoardHistory = {
       cells: restored,
       autoLocked: deriveInitialAutoLocks(level, restored),
       past: [
@@ -666,7 +862,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
       ],
       future: [],
-    }));
+    };
+    historyRef.current = nextHist;
+    setHistory(nextHist);
   };
 
   const cellsRef = useRef<number[]>(cells);

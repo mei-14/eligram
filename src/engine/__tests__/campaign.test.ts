@@ -7,6 +7,10 @@ import {
   extractExactTokens,
 } from '../topology';
 import { propagateLineExact } from '../linePropagator';
+import {
+  repairTimerLeakProgress,
+  resolveBestRecord,
+} from '../../utils/mastery';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing', () => {
@@ -137,5 +141,63 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     expect(
       rescue.report.board.map((v) => (v === 1 ? 1 : 0))
     ).toEqual(ambiguousBits);
+  });
+
+  it('repairs Next-Level leaked bestSeconds (e.g. Strawberry 0:19 -> Origami Crane 3:30) and prioritizes higher-star PBs', () => {
+    const corrupted = {
+      ch1_strawberry: {
+        status: 'solved' as const,
+        cells: [],
+        whatIfStack: [],
+        manualClueStrikes: [],
+        elapsedSeconds: 19,
+        hintsUsed: 0,
+        bestSeconds: 19,
+        bestStars: 3 as const,
+      },
+      ch1_crane: {
+        status: 'solved' as const,
+        cells: [],
+        whatIfStack: [],
+        manualClueStrikes: [],
+        elapsedSeconds: 210, // 3:30 actual solve time
+        hintsUsed: 0,
+        bestSeconds: 19, // leaked from ch1_strawberry via Next Level
+        bestStars: 3 as const,
+      },
+      ch1_toadstool: {
+        status: 'unstarted' as const,
+        cells: [],
+        whatIfStack: [],
+        manualClueStrikes: [],
+        elapsedSeconds: 0,
+        bestSeconds: 210, // ghost leak on unsolved next level
+        bestStars: 3 as const,
+      },
+    };
+
+    const repaired = repairTimerLeakProgress(corrupted, BUILTIN_CAMPAIGN_LEVELS);
+    expect(repaired.ch1_strawberry.bestSeconds).toBe(19);
+    expect(repaired.ch1_crane.bestSeconds).toBe(210);
+    expect(repaired.ch1_crane.bestStars).toBe(3);
+    expect(repaired.ch1_toadstool.bestSeconds).toBeUndefined();
+    expect(repaired.ch1_toadstool.bestStars).toBeUndefined();
+
+    // Upgrading from a 2★ hint run (19s) to a legitimate 3★ 0-hint run (210s) replaces bestSeconds
+    const upgraded = resolveBestRecord(
+      {
+        status: 'solved',
+        cells: [],
+        whatIfStack: [],
+        manualClueStrikes: [],
+        elapsedSeconds: 19,
+        hintsUsed: 3,
+        bestSeconds: 19,
+        bestStars: 2,
+      },
+      210,
+      3
+    );
+    expect(upgraded).toEqual({ bestSeconds: 210, bestStars: 3 });
   });
 });
