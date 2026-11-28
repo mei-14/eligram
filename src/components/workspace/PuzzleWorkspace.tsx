@@ -1511,18 +1511,24 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            {zoom !== 1 && (
-              <button
-                onClick={() => {
-                  setZoom(1);
-                  setPanMode(false);
-                }}
-                className="px-2 py-1.5 rounded-xl border border-[var(--paper-border)] text-[11px] font-mono font-bold hover:bg-[var(--paper-elevated)]"
-                title="Reset Zoom to Fit Screen (100%)"
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-            )}
+            <button
+              onClick={() => {
+                setZoom(1);
+                setPanMode(false);
+              }}
+              className={`min-w-[48px] px-2 py-1.5 rounded-xl border border-[var(--paper-border)] text-[11px] font-mono font-bold tabular-nums text-center transition ${
+                zoom === 1
+                  ? 'text-[var(--ink-muted)] cursor-default'
+                  : 'text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+              }`}
+              title={
+                zoom === 1
+                  ? 'Zoom: 100% (Fit to Screen)'
+                  : 'Click to reset Zoom to 100%'
+              }
+            >
+              {Math.round(zoom * 100)}%
+            </button>
             <button
               onClick={() =>
                 setZoom((z) => Math.min(3, +(z + 0.1).toFixed(2)))
