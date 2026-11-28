@@ -477,16 +477,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
-                onClick={handleOpenRenameModal}
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
-                title="Change your @username across puzzles, leaderboards, and comments"
-              >
-                <Pencil className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span className="max-w-[140px] truncate">
-                  {currentUsername ? `@${currentUsername}` : 'Change Username'}
-                </span>
-              </button>
-              <button
                 onClick={() => {
                   setShowMineOnly((v) => !v);
                   if (!showMineOnly) setShowBookmarkedOnly(false);
@@ -525,6 +515,23 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                 <span>Bookmarked ({bookmarkedSet.size})</span>
               </button>
               <button
+                onClick={handleOpenRenameModal}
+                className="hidden md:inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1.5 rounded-full bg-[var(--paper-elevated)] hover:bg-[var(--paper-border)]/60 text-xs font-bold text-[var(--ink-primary)] transition group"
+                title="Change your username across puzzles, leaderboards, and comments"
+              >
+                <span className="w-5 h-5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] inline-flex items-center justify-center text-[10px] font-extrabold uppercase shrink-0">
+                  {currentUsername ? (
+                    currentUsername.trim().charAt(0)
+                  ) : (
+                    <User className="w-3 h-3" />
+                  )}
+                </span>
+                <span className="max-w-[120px] truncate">
+                  {currentUsername || 'Change Username'}
+                </span>
+                <Pencil className="w-3 h-3 text-[var(--ink-muted)] opacity-60 group-hover:opacity-100 group-hover:text-[var(--accent-primary)] transition shrink-0" />
+              </button>
+              <button
                 onClick={() => loadLevels(true)}
                 disabled={loading}
                 className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
@@ -545,62 +552,72 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             </div>
           </div>
 
-          {/* Row 2 (Mobile / Small Screens Only): Clean Action Pills */}
-          <div className="md:hidden flex items-center gap-1.5">
+          {/* Row 2 (Mobile / Small Screens Only): Filters on Left + Compact Profile Chip on Right */}
+          <div className="md:hidden flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => {
+                  setShowMineOnly((v) => !v);
+                  if (!showMineOnly) setShowBookmarkedOnly(false);
+                }}
+                className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
+                  showMineOnly
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                    : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
+                }`}
+                title="My Puzzles"
+              >
+                <User
+                  className={`w-3 h-3 shrink-0 ${
+                    showMineOnly ? 'text-white' : 'text-[var(--accent-primary)]'
+                  }`}
+                />
+                <span>My Puzzles ({myPuzzlesCount})</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowBookmarkedOnly((v) => !v);
+                  if (!showBookmarkedOnly) setShowMineOnly(false);
+                }}
+                className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
+                  showBookmarkedOnly
+                    ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                    : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
+                }`}
+                title="Bookmarked Puzzles"
+              >
+                <Bookmark
+                  className={`w-3 h-3 shrink-0 ${
+                    showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
+                  }`}
+                />
+                <span>Saved ({bookmarkedSet.size})</span>
+              </button>
+            </div>
+
             <button
               onClick={handleOpenRenameModal}
-              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-[11px] font-semibold text-[var(--ink-primary)] active:scale-[0.99] transition"
+              className="min-w-0 inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-[var(--paper-elevated)] text-[11px] font-bold text-[var(--ink-primary)] active:scale-[0.99] transition"
               title="Change Username"
             >
-              <Pencil className="w-3 h-3 text-[var(--accent-primary)] shrink-0" />
-              <span className="truncate">
-                {currentUsername ? `@${currentUsername}` : 'Change Username'}
+              <span className="w-4 h-4 rounded-full bg-teal-500/15 text-[var(--accent-primary)] inline-flex items-center justify-center text-[9px] font-extrabold uppercase shrink-0">
+                {currentUsername ? (
+                  currentUsername.trim().charAt(0)
+                ) : (
+                  <User className="w-2.5 h-2.5" />
+                )}
               </span>
-            </button>
-            <button
-              onClick={() => {
-                setShowMineOnly((v) => !v);
-                if (!showMineOnly) setShowBookmarkedOnly(false);
-              }}
-              className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
-                showMineOnly
-                  ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
-              }`}
-              title="My Puzzles"
-            >
-              <User
-                className={`w-3 h-3 shrink-0 ${
-                  showMineOnly ? 'text-white' : 'text-[var(--accent-primary)]'
-                }`}
-              />
-              <span>My Puzzles ({myPuzzlesCount})</span>
-            </button>
-            <button
-              onClick={() => {
-                setShowBookmarkedOnly((v) => !v);
-                if (!showBookmarkedOnly) setShowMineOnly(false);
-              }}
-              className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
-                showBookmarkedOnly
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
-              }`}
-              title="Bookmarked Puzzles"
-            >
-              <Bookmark
-                className={`w-3 h-3 shrink-0 ${
-                  showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
-                }`}
-              />
-              <span>({bookmarkedSet.size})</span>
+              <span className="truncate max-w-[105px]">
+                {currentUsername || 'Change Username'}
+              </span>
+              <Pencil className="w-2.5 h-2.5 text-[var(--ink-muted)] opacity-60 shrink-0" />
             </button>
           </div>
         </div>
       </header>
 
       {/* Search, Sort & Tier Filter Controls */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-5 space-y-3">
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-8 pt-5 space-y-3">
         <div className="flex flex-col md:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -613,7 +630,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] overflow-x-auto">
+          <div className="w-full md:w-auto flex items-center justify-between md:justify-start gap-1 p-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] overflow-x-auto shrink-0">
             {(
               [
                 { id: 'newest', label: 'Newest' },
@@ -625,7 +642,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setSortBy(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 text-center transition ${
                   sortBy === tab.id
                     ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
