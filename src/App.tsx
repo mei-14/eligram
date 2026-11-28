@@ -114,6 +114,10 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen.view]);
+
   // Warm secondary screens + Community Vault snapshot in background right after Hub paint
   useEffect(() => {
     if (!loaded) return;

@@ -431,12 +431,23 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     solverReport?.humanDifficulty,
   ]);
 
+  const isFirstAuditRef = useRef<boolean>(true);
+
   useEffect(() => {
     if (artwork2x2ViolationCells.size > 0) {
       setSolverReport(null);
       return;
     }
     let cancelled = false;
+    if (isFirstAuditRef.current) {
+      isFirstAuditRef.current = false;
+      requestSolveLevel(draftLevel).then((rep) => {
+        if (!cancelled) setSolverReport(rep);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     const timer = setTimeout(() => {
       requestSolveLevel(draftLevel).then((rep) => {
         if (!cancelled) setSolverReport(rep);
@@ -615,7 +626,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     !!solverReport?.solved &&
     filledCount > 0;
   const cellPx =
-    gridSize <= 12 ? 26 : gridSize <= 15 ? 22 : gridSize <= 20 ? 17 : 14;
+    gridSize <= 12 ? 28 : gridSize <= 15 ? 25 : gridSize <= 20 ? 19 : 15;
 
   const verificationFingerprint = useMemo(
     () =>
@@ -769,7 +780,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
       </header>
 
       {/* 3-Column Studio Workbench */}
-      <div className="max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Panel: Photo Import & Grid Settings */}
         <div className="lg:col-span-3 space-y-4">
           <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 space-y-3">
@@ -936,7 +947,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         </div>
 
         {/* Center Panel: Live Canvas + Ambiguity Heatmap + Cage Rescue */}
-        <div className="lg:col-span-5 rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 flex flex-col items-center justify-between gap-4">
+        <div className="lg:col-span-5 rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 flex flex-col items-center gap-3.5">
           <div className="w-full flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold">
@@ -971,7 +982,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
 
           {/* Interactive Pixel Canvas */}
           <div
-            className="overflow-auto max-w-full p-2"
+            className="overflow-auto max-w-full py-1 px-2"
             onContextMenu={(e) => e.preventDefault()}
           >
             <div
@@ -1059,7 +1070,12 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                   Auto-Carve 2×2 Solid Blocks
                 </button>
               </div>
-            ) : solverReport?.solved ? (
+            ) : !solverReport ? (
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-muted)]">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--accent-primary)]" />
+                <span>Checking zero-guess solvability...</span>
+              </div>
+            ) : solverReport.solved ? (
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-primary)]">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
