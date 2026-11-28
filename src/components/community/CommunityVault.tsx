@@ -630,11 +630,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             />
           </div>
 
-          <div className="w-full md:w-auto flex items-center justify-between md:justify-start gap-1 p-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] overflow-x-auto shrink-0">
+          <div className="w-full md:w-auto flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] overflow-x-auto shrink-0">
             {(
               [
                 { id: 'newest', label: 'Newest' },
-                { id: 'most_liked', label: 'Most Liked ♥' },
+                { id: 'most_liked', label: 'Most Liked' },
                 { id: 'most_played', label: 'Most Played' },
                 { id: 'hardest', label: 'Hardest' },
               ] as { id: CommunitySortBy; label: string }[]
@@ -642,9 +642,9 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setSortBy(tab.id)}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 text-center transition ${
+                className={`grow md:grow-0 inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap text-center transition ${
                   sortBy === tab.id
-                    ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                    ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow-sm'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
