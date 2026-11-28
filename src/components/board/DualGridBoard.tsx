@@ -251,8 +251,8 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       availW > 0 && availH > 0
         ? Math.min(1, availW / gw, availH / gh)
         : 1;
-    const renderGW = Math.max(120, Math.round(gw * fitScale * zoom));
-    const renderGH = Math.max(120, Math.round(gh * fitScale * zoom));
+    const renderGW = Math.max(120, Math.floor(gw * fitScale * zoom));
+    const renderGH = Math.max(120, Math.floor(gh * fitScale * zoom));
 
     return (
       <div className="flex flex-col items-center">

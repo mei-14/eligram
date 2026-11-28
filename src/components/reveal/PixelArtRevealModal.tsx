@@ -229,7 +229,12 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
           </div>
 
           <h2 className="mt-3.5 text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100">
-            {reveal.title}
+            {comm &&
+            (!reveal.title?.trim() ||
+              reveal.title.trim() === 'Our Favorite Memory' ||
+              reveal.title.trim() === 'Untitled Puzzle')
+              ? comm.publicTitle
+              : reveal.title}
           </h2>
           {(reveal.date || reveal.location) && (
             <div className="mt-1.5 flex items-center justify-center gap-3 text-xs text-stone-500 dark:text-stone-400">

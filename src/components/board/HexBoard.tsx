@@ -96,8 +96,8 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     viewportWidth && availH && viewportWidth > 0
       ? Math.min(1, viewportWidth / svgW, availH / svgH)
       : 1;
-  const renderW = Math.max(160, Math.round(svgW * fitScale * zoom));
-  const renderH = Math.max(160, Math.round(svgH * fitScale * zoom));
+  const renderW = Math.max(160, Math.floor(svgW * fitScale * zoom));
+  const renderH = Math.max(160, Math.floor(svgH * fitScale * zoom));
   const cx0 = svgW / 2 + 12;
   const cy0 = svgH / 2;
 

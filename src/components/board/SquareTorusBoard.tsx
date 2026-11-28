@@ -318,8 +318,8 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     viewportWidth && viewportHeight && viewportWidth > 0 && viewportHeight > 0
       ? Math.min(1, viewportWidth / svgW, viewportHeight / svgH)
       : 1;
-  const renderW = Math.max(140, Math.round(svgW * fitScale * zoom));
-  const renderH = Math.max(140, Math.round(svgH * fitScale * zoom));
+  const renderW = Math.max(140, Math.floor(svgW * fitScale * zoom));
+  const renderH = Math.max(140, Math.floor(svgH * fitScale * zoom));
 
   // Note: leftmost ghost cell sits at x = gridOriginX - ghostPadX*S = leftGutter,
   // so clues always occupy [0 .. leftGutter] and [0 .. topGutter] cleanly!
@@ -459,7 +459,6 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
-          const hasBg = isHintFocus || isPlayable || isHover;
 
           return (
             <g key={line.id}>
@@ -551,7 +550,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                       dominantBaseline="central"
                       fontSize={clueFontSize}
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-                      fontWeight={hasBg ? 700 : 600}
+                      fontWeight={600}
                       fill={
                         isHintFocus
                           ? 'var(--accent-amber)'
@@ -582,7 +581,6 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
-          const hasBg = isHintFocus || isPlayable || isHover;
 
           return (
             <g key={line.id}>
@@ -678,7 +676,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                       dominantBaseline="central"
                       fontSize={clueFontSize}
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
-                      fontWeight={hasBg ? 700 : 600}
+                      fontWeight={600}
                       fill={
                         isHintFocus
                           ? 'var(--accent-amber)'

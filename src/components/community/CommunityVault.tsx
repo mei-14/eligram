@@ -930,7 +930,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                     <div>
                       <div className="flex items-center justify-between gap-1">
                         <h3 className="text-xs sm:text-sm font-extrabold truncate">
-                          {solved && unlockedReveal
+                          {solved &&
+                          unlockedReveal &&
+                          unlockedReveal.title.trim() !== '' &&
+                          unlockedReveal.title.trim() !== 'Our Favorite Memory' &&
+                          unlockedReveal.title.trim() !== 'Untitled Puzzle'
                             ? unlockedReveal.title
                             : rec.publicTitle}
                         </h3>

@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -200,17 +207,17 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     scrollLeft: number;
     scrollTop: number;
   } | null>(null);
-  const [stageViewport, setStageViewport] = useState<{ w: number; h: number }>(
-    () => ({
-      w: typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 24) : 800,
-      h: typeof window !== 'undefined' ? Math.max(240, window.innerHeight - 160) : 600,
-    })
-  );
+  const [stageViewport, setStageViewport] = useState<{
+    w: number;
+    h: number;
+    ready: boolean;
+  }>({ w: 0, h: 0, ready: false });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const measure = () => {
+      const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
       const padX =
         (parseFloat(style.paddingLeft) || 0) +
@@ -218,10 +225,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       const padY =
         (parseFloat(style.paddingTop) || 0) +
         (parseFloat(style.paddingBottom) || 0);
-      const w = Math.max(200, Math.floor(el.clientWidth - padX));
-      const h = Math.max(200, Math.floor(el.clientHeight - padY));
+      const w = Math.max(180, Math.floor(rect.width - padX - 4));
+      const h = Math.max(180, Math.floor(rect.height - padY - 4));
       setStageViewport((prev) =>
-        Math.abs(prev.w - w) <= 1 && Math.abs(prev.h - h) <= 1 ? prev : { w, h }
+        prev.ready && Math.abs(prev.w - w) <= 1 && Math.abs(prev.h - h) <= 1
+          ? prev
+          : { w, h, ready: true }
       );
     };
     measure();
@@ -232,6 +241,23 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((prev) => {
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        const next = Math.min(3, Math.max(0.5, +(prev + delta).toFixed(2)));
+        if (next <= 1) setPanMode(false);
+        return next;
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
   const [telemetry, setTelemetry] = useState<BoardAssistTelemetry | null>(null);
@@ -676,6 +702,15 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       if (!rev && level.encryptedReveal) {
         rev = await decryptRevealWithSolution(level.encryptedReveal, binary);
       }
+      if (
+        rev &&
+        level.communityMeta &&
+        (!rev.title?.trim() ||
+          rev.title.trim() === 'Our Favorite Memory' ||
+          rev.title.trim() === 'Untitled Puzzle')
+      ) {
+        rev = { ...rev, title: level.communityMeta.publicTitle };
+      }
       if (!rev) {
         rev = {
           title: level.titlePreview || 'Completed Artwork',
@@ -1003,10 +1038,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const minutes = Math.floor(elapsed / 60);
   const seconds = (elapsed % 60).toString().padStart(2, '0');
 
+  const hasRuleBanner = !!(
+    level.rules.singleIsland || level.rules.forbid2x2Filled
+  );
+  const hasAnyBanner =
+    hasRuleBanner || trialBaseCells !== null || !!(hintOpen && curHint);
+
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--paper-bg)] text-[var(--ink-primary)]">
+    <div className="h-[100dvh] overflow-hidden flex flex-col bg-[var(--paper-bg)] text-[var(--ink-primary)]">
       {/* Top Workspace Header */}
-      <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <header className="shrink-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <button
             onClick={handleBackClick}
@@ -1141,81 +1182,83 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* Mode Rule & Pedagogical Hint Banner */}
-      <div className="px-4 pt-2.5 flex flex-col items-center gap-2">
-        {(level.rules.singleIsland || level.rules.forbid2x2Filled) && telemetry && (
-          <div className="flex flex-wrap items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs">
-            {level.rules.singleIsland && (
-              <span
-                className={`font-semibold ${
-                  telemetry.islandsCount === 1
-                    ? 'text-[var(--accent-primary)]'
-                    : 'text-[var(--ink-primary)]'
-                }`}
-              >
-                Single Island:{' '}
-                {telemetry.islandsCount === 0
-                  ? 'Place first square'
-                  : telemetry.islandsCount === 1
-                  ? '1 Connected Shape ✓'
-                  : `${telemetry.islandsCount} Separate Islands (Must Connect)`}
-              </span>
-            )}
-            {level.rules.forbid2x2Filled && (
-              <span
-                className={`font-mono ${
-                  telemetry.violations2x2.length > 0
-                    ? 'text-[var(--accent-warm)] font-bold'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                {telemetry.violations2x2.length > 0
-                  ? '⚠ 2×2 Solid Block Forbidden!'
-                  : 'No 2×2 Solid Blocks ✓'}
-              </span>
-            )}
-          </div>
-        )}
+      {/* Mode Rule & Pedagogical Hint Banner (Zero delayed layout shift!) */}
+      {hasAnyBanner && (
+        <div className="shrink-0 px-4 pt-2 flex flex-col items-center gap-1.5">
+          {hasRuleBanner && (
+            <div className="flex flex-wrap items-center gap-3 px-3.5 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs">
+              {level.rules.singleIsland && (
+                <span
+                  className={`font-semibold ${
+                    telemetry?.islandsCount === 1
+                      ? 'text-[var(--accent-primary)]'
+                      : 'text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Single Island:{' '}
+                  {!telemetry || telemetry.islandsCount === 0
+                    ? 'Place first square'
+                    : telemetry.islandsCount === 1
+                    ? '1 Connected Shape ✓'
+                    : `${telemetry.islandsCount} Separate Islands (Must Connect)`}
+                </span>
+              )}
+              {level.rules.forbid2x2Filled && (
+                <span
+                  className={`font-mono ${
+                    (telemetry?.violations2x2.length ?? 0) > 0
+                      ? 'text-[var(--accent-warm)] font-bold'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {(telemetry?.violations2x2.length ?? 0) > 0
+                    ? '⚠ 2×2 Solid Block Forbidden!'
+                    : 'No 2×2 Solid Blocks ✓'}
+                </span>
+              )}
+            </div>
+          )}
 
-        {trialBaseCells !== null && (
-          <div className="px-3.5 py-1 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-xs font-medium">
-            Trial Mode Active — temporary test marks appear in teal
-          </div>
-        )}
+          {trialBaseCells !== null && (
+            <div className="px-3.5 py-1 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-xs font-medium">
+              Trial Mode Active — temporary test marks appear in teal
+            </div>
+          )}
 
-        {hintOpen && curHint && (
-          <div className="max-w-2xl w-full rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="font-bold text-[var(--accent-amber)]">
-                {curHint.title}
+          {hintOpen && curHint && (
+            <div className="max-w-2xl w-full rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2 text-xs flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="font-bold text-[var(--accent-amber)]">
+                  {curHint.title}
+                </div>
+                <p className="text-[var(--ink-primary)] leading-relaxed">
+                  {curHint.explanation}
+                </p>
               </div>
-              <p className="text-[var(--ink-primary)] leading-relaxed">
-                {curHint.explanation}
-              </p>
+              <div className="shrink-0 flex items-center gap-1.5">
+                <button
+                  onClick={applyCurrentHint}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)] text-white font-semibold hover:opacity-90 transition"
+                >
+                  Apply
+                </button>
+                <button
+                  onClick={() => setHintOpen(false)}
+                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  title="Dismiss Hint"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="shrink-0 flex items-center gap-1.5">
-              <button
-                onClick={applyCurrentHint}
-                className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)] text-white font-semibold hover:opacity-90 transition"
-              >
-                Apply
-              </button>
-              <button
-                onClick={() => setHintOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                title="Dismiss Hint"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Main Adaptive Fit-to-Screen / Zoomable Board Stage */}
       <main
         ref={stageRef}
-        className="flex-1 overflow-auto flex p-2 sm:p-5"
+        className="flex-1 min-h-0 min-w-0 overflow-auto flex p-1.5 sm:p-3"
         onMouseDown={(e) => {
           if (!panMode || !stageRef.current) return;
           stageDragRef.current = {
@@ -1242,7 +1285,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         }}
       >
         <div className="m-auto">
-          {level.topology.kind === 'square' && (
+          {stageViewport.ready && level.topology.kind === 'square' && (
             <SquareTorusBoard
               level={level}
               cells={cells}
@@ -1265,7 +1308,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             />
           )}
 
-          {level.topology.kind === 'hex' && (
+          {stageViewport.ready && level.topology.kind === 'hex' && (
             <HexBoard
               level={level}
               cells={cells}
@@ -1285,7 +1328,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             />
           )}
 
-          {level.topology.kind === 'dual' && (
+          {stageViewport.ready && level.topology.kind === 'dual' && (
             <DualGridBoard
               level={level}
               cells={cells}
@@ -1307,7 +1350,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       </main>
 
       {/* Bottom Ergonomic Thumb Dock (Consistent Left Tools + Right Utility Palette on ALL Puzzles!) */}
-      <footer className="sticky bottom-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-t border-[var(--paper-border)] px-2.5 sm:px-6 py-2">
+      <footer className="shrink-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-t border-[var(--paper-border)] px-2.5 sm:px-6 py-2">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
           {/* Left Cluster: Primary Fill / Cross / Pan + Trial + Torus Seam Pad */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1459,12 +1502,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             </button>
             <button
               onClick={() => {
-                const next = Math.max(0.75, +(zoom - 0.25).toFixed(2));
+                const next = Math.max(0.5, +(zoom - 0.1).toFixed(2));
                 setZoom(next);
                 if (next <= 1) setPanMode(false);
               }}
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
-              title="Zoom Out"
+              title="Zoom Out (-10%)"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
@@ -1482,10 +1525,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             )}
             <button
               onClick={() =>
-                setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))
+                setZoom((z) => Math.min(3, +(z + 0.1).toFixed(2)))
               }
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
-              title="Zoom In"
+              title="Zoom In (+10%)"
             >
               <ZoomIn className="w-4 h-4" />
             </button>

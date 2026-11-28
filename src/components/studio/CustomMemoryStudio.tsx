@@ -652,9 +652,15 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     setPublishError('');
     setIsPublishing(true);
     try {
-      // Strip raw camera photo from public cloud upload to keep Community Vault spoiler-free & privacy-safe
+      // Strip raw camera photo from public cloud upload & fall back default placeholder reveal titles to Public Clue Title
+      const rawRevealTitle = draftLevel.reveal.title?.trim() ?? '';
+      const isPlaceholderTitle =
+        !rawRevealTitle ||
+        rawRevealTitle === 'Untitled Puzzle' ||
+        rawRevealTitle === 'Our Favorite Memory';
       const communityReveal: PixelArtReveal = {
         ...draftLevel.reveal,
+        title: isPlaceholderTitle ? publicClueTitle.trim() : rawRevealTitle,
         collection: `Community Vault • @${creatorName.trim()}`,
         referencePhotoDataUrl: undefined,
       };
