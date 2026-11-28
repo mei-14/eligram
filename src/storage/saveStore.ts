@@ -220,10 +220,14 @@ function mergeSingleLevelProgress(
         : Number.POSITIVE_INFINITY;
 
     const bestSeconds = Math.min(localBest, remoteBest);
-    const bestStars = Math.max(
-      localProg.bestStars ?? 1,
-      remoteProg.bestStars ?? 1
-    ) as 1 | 2 | 3;
+    const hasExplicitStars =
+      localProg.bestStars !== undefined || remoteProg.bestStars !== undefined;
+    const bestStars = hasExplicitStars
+      ? (Math.max(localProg.bestStars ?? 0, remoteProg.bestStars ?? 0) as
+          | 1
+          | 2
+          | 3)
+      : undefined;
 
     const base = remoteBest < localBest ? remoteProg : localProg;
     return {

@@ -16,7 +16,10 @@ import {
   persistSaveState,
 } from './storage/saveStore';
 import { soundFX } from './utils/sound';
-import { repairTimerLeakProgress } from './utils/mastery';
+import {
+  ensureAccurateSolvedStars,
+  repairTimerLeakProgress,
+} from './utils/mastery';
 import { ScrapbookHub } from './components/hub/ScrapbookHub';
 import type { CommunityLevelRecord } from './services/communityService';
 
@@ -106,8 +109,13 @@ export const App: React.FC = () => {
 
       setSaveState((prev) => {
         const merged = mergeSaveStates(prev, res.savePayload);
+        const repairedProgress = ensureAccurateSolvedStars(
+          merged.progressByLevel,
+          [...BUILTIN_CAMPAIGN_LEVELS, ...merged.customLevels]
+        );
         return {
           ...merged,
+          progressByLevel: repairedProgress,
           syncSecret,
           clientFingerprint: adoptedFp,
           deviceLinkCode: res.linkCode,
@@ -147,6 +155,11 @@ export const App: React.FC = () => {
           ...st.customLevels,
         ]);
       }
+
+      nextProgress = ensureAccurateSolvedStars(nextProgress, [
+        ...BUILTIN_CAMPAIGN_LEVELS,
+        ...st.customLevels,
+      ]);
 
       const needsCustomCalibration =
         !st.customDifficultyCalibrated && st.customLevels.length > 0;

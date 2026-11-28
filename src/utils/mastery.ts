@@ -167,3 +167,60 @@ export function repairTimerLeakProgress(
 
   return repaired;
 }
+
+/**
+ * Ensures every solved level's `bestStars` is at least as high as the stars
+ * earned by its recorded `(bestSeconds ?? elapsedSeconds, hintsUsed ?? 0)`.
+ * Repairs legacy pre-star solves that had `bestStars: undefined` accidentally
+ * coerced to `1` during cloud sync merges.
+ */
+export function ensureAccurateSolvedStars(
+  progressByLevel: Record<string, LevelProgress>,
+  allLevels: EligramLevel[]
+): Record<string, LevelProgress> {
+  const levelById = new Map<string, EligramLevel>();
+  for (const lvl of allLevels) {
+    levelById.set(lvl.id, lvl);
+  }
+
+  let anyChanged = false;
+  const next: Record<string, LevelProgress> = {};
+
+  for (const [levelId, prog] of Object.entries(progressByLevel)) {
+    if (!prog || prog.status !== 'solved') {
+      next[levelId] = prog;
+      continue;
+    }
+
+    const lvl = levelById.get(levelId);
+    if (!lvl) {
+      // For community levels not in allLevels, strip any bogus bestStars=1 when hintsUsed is 0/undefined
+      if (prog.bestStars === 1 && (prog.hintsUsed ?? 0) === 0) {
+        anyChanged = true;
+        next[levelId] = { ...prog, bestStars: undefined };
+      } else {
+        next[levelId] = prog;
+      }
+      continue;
+    }
+
+    const par = getLevelParSeconds(lvl);
+    const sec = Math.max(
+      1,
+      Math.floor(prog.bestSeconds ?? prog.elapsedSeconds ?? par)
+    );
+    const earned = computeEarnedStars(sec, prog.hintsUsed ?? 0, par);
+    if (prog.bestStars === undefined || prog.bestStars < earned) {
+      anyChanged = true;
+      next[levelId] = {
+        ...prog,
+        bestSeconds: prog.bestSeconds ?? sec,
+        bestStars: earned,
+      };
+    } else {
+      next[levelId] = prog;
+    }
+  }
+
+  return anyChanged ? next : progressByLevel;
+}

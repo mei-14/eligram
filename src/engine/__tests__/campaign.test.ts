@@ -8,6 +8,7 @@ import {
 } from '../topology';
 import { propagateLineExact } from '../linePropagator';
 import {
+  ensureAccurateSolvedStars,
   repairTimerLeakProgress,
   resolveBestRecord,
 } from '../../utils/mastery';
@@ -285,5 +286,40 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     expect(merged.customLevels[0].reveal?.referencePhotoDataUrl).toBe(
       'data:image/jpeg;base64,LOCALPHOTO'
     );
+
+    // Legacy pre-star solves (bestStars: undefined, hintsUsed: undefined) never degrade to 1★
+    const legacyMerged = mergeSaveStates(
+      {
+        ...DEFAULT_SAVE_STATE,
+        progressByLevel: {
+          ch1_sailboat: {
+            status: 'solved',
+            cells: [],
+            whatIfStack: [],
+            manualClueStrikes: [],
+            elapsedSeconds: 32,
+            bestSeconds: 32,
+            bestStars: 1, // corrupted by old ?? 1 fallback
+          },
+        },
+      },
+      {
+        progressByLevel: {
+          ch1_sailboat: {
+            status: 'solved',
+            cells: [],
+            whatIfStack: [],
+            manualClueStrikes: [],
+            elapsedSeconds: 32,
+            bestSeconds: 32,
+          },
+        },
+      }
+    );
+    const repairedStars = ensureAccurateSolvedStars(
+      legacyMerged.progressByLevel,
+      BUILTIN_CAMPAIGN_LEVELS
+    );
+    expect(repairedStars.ch1_sailboat.bestStars).toBe(3);
   });
 });
