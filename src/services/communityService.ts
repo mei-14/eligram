@@ -97,6 +97,7 @@ interface CommunityLevelRow {
   short_code: string;
   public_title: string;
   creator_name: string;
+  is_verified?: boolean;
   solution_hash: string;
   mode_tag: ModeTag;
   grid_label: string;
@@ -119,6 +120,7 @@ export interface CommunityLevelRecord {
   shortCode: string;
   publicTitle: string;
   creatorName: string;
+  isVerified: boolean;
   solutionHash: string;
   modeTag: ModeTag;
   gridLabel: string;
@@ -162,6 +164,43 @@ export interface LeaderboardEntry {
 
 export type CommunitySortBy = 'newest' | 'most_liked' | 'most_played' | 'hardest';
 
+// Fast in-memory Stale-While-Revalidate (SWR) caches for 0ms Vault & Leaderboard opens
+const vaultFeedCache = new Map<CommunitySortBy, CommunityLevelRecord[]>();
+const inFlightVaultFetches = new Map<
+  CommunitySortBy,
+  Promise<CommunityLevelRecord[]>
+>();
+const leaderboardCache = new Map<string, LeaderboardEntry[]>();
+const commentsCache = new Map<string, CommunityCommentEntry[]>();
+
+export function getCachedCommunityLevels(
+  sortBy: CommunitySortBy = 'newest'
+): CommunityLevelRecord[] | null {
+  return vaultFeedCache.get(sortBy) ?? null;
+}
+
+export function getCachedLeaderboard(
+  levelDbId: string
+): LeaderboardEntry[] | null {
+  return leaderboardCache.get(levelDbId) ?? null;
+}
+
+export function getCachedThreadComments(
+  levelDbId: string
+): CommunityCommentEntry[] | null {
+  return commentsCache.get(levelDbId) ?? null;
+}
+
+export function warmCommunityVaultCache(): void {
+  if (!supabaseInstance) return;
+  void fetchCommunityLevels({ sortBy: 'newest' }).catch(() => {});
+}
+
+export function prefetchThreadComments(levelDbId: string): void {
+  if (!supabaseInstance || commentsCache.has(levelDbId)) return;
+  void fetchThreadComments(levelDbId).catch(() => {});
+}
+
 function hydrateCommunityRow(
   row: CommunityLevelRow,
   idx: number,
@@ -169,19 +208,21 @@ function hydrateCommunityRow(
   clearedSet: Set<string>
 ): CommunityLevelRecord {
   const spec = row.level_spec;
+  const isVerified = row.is_verified !== false;
   const communityMeta = {
     dbId: row.id,
     shortCode: row.short_code,
     publicTitle: row.public_title,
     creatorName: row.creator_name,
+    isVerified,
     creatorClearSeconds: row.creator_clear_seconds,
     parSeconds: row.par_seconds,
     playsCount: row.plays_count,
     clearsCount: row.clears_count,
     likesCount: row.likes_count,
     commentsCount: row.comments_count ?? 0,
-    fastestClearSeconds: row.fastest_clear_seconds,
-    fastestPlayerName: row.fastest_player_name,
+    fastestClearSeconds: isVerified ? row.fastest_clear_seconds : null,
+    fastestPlayerName: isVerified ? row.fastest_player_name : null,
   };
 
   const level: EligramLevel = {
@@ -199,8 +240,8 @@ function hydrateCommunityRow(
       maxTier: row.difficulty_tier,
       label: row.difficulty_label,
     },
-    parSeconds: row.par_seconds,
-    creatorVerifiedSeconds: row.creator_clear_seconds,
+    parSeconds: isVerified ? row.par_seconds : undefined,
+    creatorVerifiedSeconds: isVerified ? row.creator_clear_seconds : undefined,
     communityMeta,
     solutionHash: row.solution_hash,
     encryptedReveal: spec.encryptedReveal,
@@ -211,6 +252,7 @@ function hydrateCommunityRow(
     shortCode: row.short_code,
     publicTitle: row.public_title,
     creatorName: row.creator_name,
+    isVerified,
     solutionHash: row.solution_hash,
     modeTag: row.mode_tag,
     gridLabel: row.grid_label,
@@ -222,13 +264,30 @@ function hydrateCommunityRow(
     clearsCount: row.clears_count,
     likesCount: row.likes_count,
     commentsCount: row.comments_count ?? 0,
-    fastestClearSeconds: row.fastest_clear_seconds,
-    fastestPlayerName: row.fastest_player_name,
+    fastestClearSeconds: isVerified ? row.fastest_clear_seconds : null,
+    fastestPlayerName: isVerified ? row.fastest_player_name : null,
     createdAt: row.created_at,
     likedByMe: likedSet.has(row.id),
     clearedByMe: clearedSet.has(row.id),
     level,
   };
+}
+
+interface VaultSnapshotResponse {
+  levels: CommunityLevelRow[];
+  liked_ids: string[];
+  cleared_ids: string[];
+  leaderboards: Record<
+    string,
+    {
+      id: number;
+      player_name: string;
+      clear_seconds: number;
+      stars: 1 | 2 | 3;
+      created_at: string;
+      is_me: boolean;
+    }[]
+  >;
 }
 
 export async function fetchCommunityLevels(opts?: {
@@ -238,60 +297,66 @@ export async function fetchCommunityLevels(opts?: {
   if (opts?.onlyIds && opts.onlyIds.length === 0) {
     return [];
   }
-  const clientId = getClientFingerprint();
   const sortBy = opts?.sortBy ?? 'newest';
 
-  const sb = getSupabase();
-  let query = sb
-    .from('community_levels')
-    .select(
-      'id, short_code, public_title, creator_name, solution_hash, mode_tag, grid_label, difficulty_tier, difficulty_label, level_spec, creator_clear_seconds, par_seconds, plays_count, clears_count, likes_count, comments_count, fastest_clear_seconds, fastest_player_name, created_at'
-    )
-    .eq('is_published', true);
+  let pending = inFlightVaultFetches.get(sortBy);
+  if (!pending) {
+    pending = (async () => {
+      const clientId = getClientFingerprint();
+      const sb = getSupabase();
+      const { data, error } = await sb.rpc('get_community_vault_snapshot', {
+        p_client_id: clientId,
+        p_sort_by: sortBy,
+      });
 
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const snap = (data ?? {
+        levels: [],
+        liked_ids: [],
+        cleared_ids: [],
+        leaderboards: {},
+      }) as VaultSnapshotResponse;
+
+      const likedSet = new Set<string>(snap.liked_ids ?? []);
+      const clearedSet = new Set<string>(snap.cleared_ids ?? []);
+
+      // Hydrate all bundled Top-50 leaderboards into memory so clicking Trophy is 0ms!
+      if (snap.leaderboards) {
+        for (const [lvlId, rawEntries] of Object.entries(snap.leaderboards)) {
+          leaderboardCache.set(
+            lvlId,
+            (rawEntries ?? []).map((row) => ({
+              id: row.id,
+              playerName: row.player_name,
+              clearSeconds: row.clear_seconds,
+              stars: row.stars,
+              createdAt: row.created_at,
+              isMe: !!row.is_me,
+            }))
+          );
+        }
+      }
+
+      const hydrated = (snap.levels ?? []).map((r, idx) =>
+        hydrateCommunityRow(r, idx, likedSet, clearedSet)
+      );
+      vaultFeedCache.set(sortBy, hydrated);
+      return hydrated;
+    })().finally(() => {
+      inFlightVaultFetches.delete(sortBy);
+    });
+    inFlightVaultFetches.set(sortBy, pending);
+  }
+
+  const allRecords = await pending;
   if (opts?.onlyIds) {
-    query = query.in('id', opts.onlyIds);
+    const filterSet = new Set(opts.onlyIds);
+    return allRecords.filter((r) => filterSet.has(r.id));
   }
-
-  if (sortBy === 'most_liked') {
-    query = query.order('likes_count', { ascending: false }).order('created_at', { ascending: false });
-  } else if (sortBy === 'most_played') {
-    query = query.order('plays_count', { ascending: false }).order('created_at', { ascending: false });
-  } else if (sortBy === 'hardest') {
-    query = query.order('difficulty_tier', { ascending: false }).order('likes_count', { ascending: false });
-  } else {
-    query = query.order('created_at', { ascending: false });
-  }
-
-  const [{ data: rows, error }, { data: myLikes }, { data: myClears }] =
-    await Promise.all([
-      query.limit(100),
-      sb
-        .from('community_likes')
-        .select('level_id')
-        .eq('client_id', clientId)
-        .eq('is_active', true),
-      sb
-        .from('community_plays')
-        .select('level_id')
-        .eq('client_id', clientId)
-        .eq('has_cleared', true),
-    ]);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const likedSet = new Set<string>(
-    (myLikes ?? []).map((l: { level_id: string }) => l.level_id)
-  );
-  const clearedSet = new Set<string>(
-    (myClears ?? []).map((p: { level_id: string }) => p.level_id)
-  );
-
-  return ((rows ?? []) as unknown as CommunityLevelRow[]).map((r, idx) =>
-    hydrateCommunityRow(r, idx, likedSet, clearedSet)
-  );
+  return allRecords;
 }
 
 export async function fetchLevelLeaderboard(
@@ -310,7 +375,7 @@ export async function fetchLevelLeaderboard(
     throw new Error(error.message);
   }
 
-  return (data ?? []).map((row) => ({
+  const mapped = (data ?? []).map((row) => ({
     id: row.id as number,
     playerName: row.player_name as string,
     clearSeconds: row.clear_seconds as number,
@@ -318,6 +383,8 @@ export async function fetchLevelLeaderboard(
     createdAt: row.created_at as string,
     isMe: row.client_id === clientId,
   }));
+  leaderboardCache.set(levelDbId, mapped);
+  return mapped;
 }
 
 export function describeLevelGridLabel(level: EligramLevel): string {
@@ -340,9 +407,15 @@ export async function publishLevelToCommunity(params: {
   publicTitle: string;
   creatorName: string;
   pin: string;
-  creatorClearSeconds: number;
+  isVerified: boolean;
+  creatorClearSeconds?: number;
+  parSeconds?: number;
+}): Promise<{
+  id: string;
+  shortCode: string;
   parSeconds: number;
-}): Promise<{ id: string; shortCode: string; parSeconds: number }> {
+  isVerified: boolean;
+}> {
   const clientId = getClientFingerprint();
   const levelSpec: StoredCommunityLevelSpec = {
     topology: params.draftLevel.topology,
@@ -363,8 +436,12 @@ export async function publishLevelToCommunity(params: {
     p_difficulty_tier: params.draftLevel.difficulty.maxTier,
     p_difficulty_label: params.draftLevel.difficulty.label,
     p_level_spec: levelSpec,
-    p_creator_clear_seconds: params.creatorClearSeconds,
-    p_par_seconds: params.parSeconds,
+    p_creator_clear_seconds: params.isVerified
+      ? Math.max(1, params.creatorClearSeconds ?? 60)
+      : 0,
+    p_par_seconds: params.isVerified
+      ? Math.max(1, params.parSeconds ?? 120)
+      : 60,
     p_client_id: clientId,
   });
 
@@ -374,12 +451,19 @@ export async function publishLevelToCommunity(params: {
 
   saveCreatorNickname(params.creatorName);
   savePlayerNickname(params.creatorName);
+  vaultFeedCache.clear();
 
-  const res = data as { id: string; short_code: string; par_seconds: number };
+  const res = data as {
+    id: string;
+    short_code: string;
+    par_seconds: number;
+    is_verified?: boolean;
+  };
   return {
     id: res.id,
     shortCode: res.short_code,
     parSeconds: res.par_seconds,
+    isVerified: res.is_verified ?? params.isVerified,
   };
 }
 
@@ -396,6 +480,9 @@ export async function unpublishCommunityLevel(params: {
   if (error) {
     throw new Error(error.message);
   }
+  vaultFeedCache.clear();
+  leaderboardCache.delete(params.levelDbId);
+  commentsCache.delete(params.levelDbId);
 }
 
 export async function updateCommunityLevelMeta(params: {
@@ -415,6 +502,7 @@ export async function updateCommunityLevelMeta(params: {
   if (error) {
     throw new Error(error.message);
   }
+  vaultFeedCache.clear();
 }
 
 export async function recordCommunityPlay(levelDbId: string): Promise<void> {
@@ -432,7 +520,7 @@ export async function submitCommunityClear(params: {
   hintsUsed: number;
   solutionHash: string;
   incrementClear?: boolean;
-}): Promise<{ stars: 1 | 2 | 3; postedToLeaderboard: boolean }> {
+}): Promise<{ stars: 0 | 1 | 2 | 3; postedToLeaderboard: boolean }> {
   const clientId = getClientFingerprint();
   if (params.playerName && params.playerName.trim().length >= 2) {
     savePlayerNickname(params.playerName);
@@ -451,7 +539,9 @@ export async function submitCommunityClear(params: {
     throw new Error(error.message);
   }
 
-  const res = data as { stars: 1 | 2 | 3; posted_to_leaderboard: boolean };
+  const res = data as { stars: 0 | 1 | 2 | 3; posted_to_leaderboard: boolean };
+  vaultFeedCache.clear();
+  leaderboardCache.delete(params.levelDbId);
   return {
     stars: res.stars,
     postedToLeaderboard: res.posted_to_leaderboard,
@@ -472,6 +562,26 @@ export async function toggleCommunityLike(
   }
 
   const res = data as { liked: boolean; likes_count: number };
+  vaultFeedCache.forEach((list, key) => {
+    vaultFeedCache.set(
+      key,
+      list.map((item) =>
+        item.id === levelDbId
+          ? {
+              ...item,
+              likedByMe: res.liked,
+              likesCount: res.likes_count,
+              level: {
+                ...item.level,
+                communityMeta: item.level.communityMeta
+                  ? { ...item.level.communityMeta, likesCount: res.likes_count }
+                  : undefined,
+              },
+            }
+          : item
+      )
+    );
+  });
   return {
     liked: res.liked,
     likesCount: res.likes_count,
@@ -519,7 +629,9 @@ export async function fetchThreadComments(
     throw new Error(error.message);
   }
 
-  return ((data ?? []) as RawThreadComment[]).map(mapRawComment);
+  const mapped = ((data ?? []) as RawThreadComment[]).map(mapRawComment);
+  commentsCache.set(levelDbId, mapped);
+  return mapped;
 }
 
 export async function addThreadComment(params: {
@@ -545,8 +657,14 @@ export async function addThreadComment(params: {
   }
 
   const res = data as { comment: RawThreadComment; comments_count: number };
+  const newComment = mapRawComment(res.comment);
+  const prevCached = commentsCache.get(params.levelDbId);
+  if (prevCached) {
+    commentsCache.set(params.levelDbId, [...prevCached, newComment]);
+  }
+  vaultFeedCache.clear();
   return {
-    comment: mapRawComment(res.comment),
+    comment: newComment,
     commentsCount: res.comments_count,
   };
 }
@@ -565,6 +683,16 @@ export async function toggleThreadCommentLike(
   }
 
   const res = data as { liked: boolean; likes_count: number };
+  commentsCache.forEach((list, key) => {
+    commentsCache.set(
+      key,
+      list.map((c) =>
+        c.id === commentId
+          ? { ...c, likedByMe: res.liked, likesCount: res.likes_count }
+          : c
+      )
+    );
+  });
   return {
     liked: res.liked,
     likesCount: res.likes_count,
@@ -587,6 +715,8 @@ export async function deleteOwnThreadComment(params: {
   }
 
   const res = data as { removed: boolean; comments_count: number };
+  commentsCache.delete(params.levelDbId);
+  vaultFeedCache.clear();
   return { commentsCount: res.comments_count };
 }
 
@@ -608,5 +738,7 @@ export async function moderateThreadComment(params: {
   }
 
   const res = data as { removed: boolean; comments_count: number };
+  commentsCache.delete(params.levelDbId);
+  vaultFeedCache.clear();
   return { commentsCount: res.comments_count };
 }

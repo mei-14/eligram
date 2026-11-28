@@ -114,23 +114,18 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Warm secondary screens in idle background after initial Hub paint so clicks are instant
+  // Warm secondary screens + Community Vault snapshot in background right after Hub paint
   useEffect(() => {
     if (!loaded) return;
     const prefetch = () => {
       void loadPuzzleWorkspace();
       void loadCommunityVault();
       void loadCustomMemoryStudio();
+      import('./services/communityService')
+        .then((m) => m.warmCommunityVaultCache())
+        .catch(() => {});
     };
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(prefetch, { timeout: 1200 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const t = setTimeout(prefetch, 350);
+    const t = setTimeout(prefetch, 120);
     return () => clearTimeout(t);
   }, [loaded]);
 

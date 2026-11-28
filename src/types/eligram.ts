@@ -94,6 +94,7 @@ export interface CommunityLevelMeta {
   shortCode: string;
   publicTitle: string;
   creatorName: string;
+  isVerified?: boolean;
   creatorClearSeconds: number;
   parSeconds: number;
   playsCount: number;

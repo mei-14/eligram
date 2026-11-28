@@ -355,6 +355,8 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   isSolvedRef.current = isSolved;
 
   const parSeconds = useMemo(() => getLevelParSeconds(level), [level]);
+  const isUnverifiedCommunity =
+    !!level.communityMeta && level.communityMeta.isVerified === false;
 
   const buildProgressSnapshot = useCallback(
     (overrideElapsed?: number): LevelProgress => {
@@ -616,7 +618,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           hintsUsed: finalHints,
           solutionHash: level.solutionHash,
           playerName:
-            finalHints === 0 && savedNick.length >= 2 ? savedNick : undefined,
+            !isUnverifiedCommunity && finalHints === 0 && savedNick.length >= 2
+              ? savedNick
+              : undefined,
           incrementClear: true,
         }).catch(() => {});
       }
@@ -644,7 +648,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         elapsedSeconds: finalSec,
         hintsUsed: finalHints,
         bestSeconds: best.bestSeconds,
-        bestStars: best.bestStars,
+        bestStars: isUnverifiedCommunity ? undefined : best.bestStars,
         solvedAt: prevProg?.solvedAt ?? new Date().toISOString(),
         unlockedReveal: rev,
       };
@@ -1016,12 +1020,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
           <div
             className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
-            title={`3★ Mastery: Finish (1★) + Zero Hints (1★) + Within ${formatClock(parSeconds)} Time Goal (1★)`}
+            title={
+              isUnverifiedCommunity
+                ? 'Elapsed time (Unverified community puzzle — no star rating or leaderboard)'
+                : `3★ Mastery: Finish (1★) + Zero Hints (1★) + Within ${formatClock(parSeconds)} Time Goal (1★)`
+            }
           >
             <span className="font-mono font-semibold tabular-nums">
               {minutes}:{seconds}
             </span>
-            {!verificationMode && (
+            {!verificationMode && !isUnverifiedCommunity && (
               <>
                 <span className="text-[var(--ink-muted)] font-mono text-[11px]">
                   / {formatClock(parSeconds)}
@@ -1062,7 +1070,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               disabled={isSolved || !curHint}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 text-[var(--accent-amber)] text-xs font-semibold hover:bg-amber-500/25 disabled:opacity-40 transition"
               title={
-                hintsUsed === 0
+                isUnverifiedCommunity
+                  ? 'Show next logical step'
+                  : hintsUsed === 0
                   ? 'Using a hint deducts 1★ and disqualifies this run from the No-Hint Leaderboard'
                   : `${hintsUsed} hint(s) used`
               }

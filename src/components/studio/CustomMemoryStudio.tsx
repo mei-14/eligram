@@ -197,6 +197,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
   const [publishedResult, setPublishedResult] = useState<{
     shortCode: string;
     parSeconds: number;
+    isVerified: boolean;
   } | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
@@ -637,7 +638,8 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
 
   const handlePublishSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isCurrentlyVerified || !verifiedStamp || !draftLevel.reveal) return;
+    if (!canSave || !draftLevel.reveal) return;
+    const publishingVerified = isCurrentlyVerified && !!verifiedStamp;
     setPublishError('');
     setIsPublishing(true);
     try {
@@ -657,25 +659,31 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         publicTitle: publicClueTitle,
         creatorName,
         pin: creatorPin,
-        creatorClearSeconds: verifiedStamp.clearSeconds,
-        parSeconds: Math.max(verifiedStamp.clearSeconds, parSecondsInput),
+        isVerified: publishingVerified,
+        creatorClearSeconds: publishingVerified ? verifiedStamp.clearSeconds : 0,
+        parSeconds: publishingVerified
+          ? Math.max(verifiedStamp.clearSeconds, parSecondsInput)
+          : 60,
       });
-      // Immediately mark this published community level as solved locally from your 0-hint verification!
-      onSaveLevelProgress(`comm_${res.id}`, {
-        status: 'solved',
-        cells: maskBits.map((b) => (b === 1 ? 1 : 2)),
-        whatIfStack: [],
-        manualClueStrikes: [],
-        elapsedSeconds: verifiedStamp.clearSeconds,
-        hintsUsed: 0,
-        bestSeconds: verifiedStamp.clearSeconds,
-        bestStars: 3,
-        solvedAt: new Date().toISOString(),
-        unlockedReveal: communityReveal,
-      });
+      if (publishingVerified && verifiedStamp) {
+        // Mark this verified community level as solved locally from your 0-hint verification!
+        onSaveLevelProgress(`comm_${res.id}`, {
+          status: 'solved',
+          cells: maskBits.map((b) => (b === 1 ? 1 : 2)),
+          whatIfStack: [],
+          manualClueStrikes: [],
+          elapsedSeconds: verifiedStamp.clearSeconds,
+          hintsUsed: 0,
+          bestSeconds: verifiedStamp.clearSeconds,
+          bestStars: 3,
+          solvedAt: new Date().toISOString(),
+          unlockedReveal: communityReveal,
+        });
+      }
       setPublishedResult({
         shortCode: res.shortCode,
         parSeconds: res.parSeconds,
+        isVerified: res.isVerified,
       });
     } catch (err) {
       setPublishError(
@@ -1170,7 +1178,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
             )}
           </div>
 
-          {/* 4. Online Community Vault Publishing (Geometry Dash–style 0-Hint Verification) */}
+          {/* 4. Online Community Vault Publishing (Optional 0-Hint Verification) */}
           <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold flex items-center gap-1.5">
@@ -1186,21 +1194,35 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
             </div>
 
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-              Upload your puzzle for everyone to play directly in-app (no file downloads,
-              solution-locked artwork, duplicate-pattern protection).{' '}
-              <strong>Rule:</strong> Beat your exact puzzle with <strong>0 hints</strong>{' '}
-              first to earn the Creator Verified stamp!
+              Publish any zero-guess puzzle for everyone to play in-app.{' '}
+              <strong>Optional Verification:</strong> Beat your puzzle with{' '}
+              <strong>0 hints</strong> first to unlock the{' '}
+              <strong>Verified</strong> badge, 3★ stars, and Top 50 Leaderboard!
             </p>
 
             {!isCurrentlyVerified ? (
-              <button
-                onClick={() => setIsPlaytestingVerify(true)}
-                disabled={!canSave}
-                className="w-full py-2.5 px-4 rounded-xl bg-teal-600 text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-teal-700 disabled:opacity-40 transition"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Verify Puzzle Now (0-Hint Playtest)
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() => setIsPlaytestingVerify(true)}
+                  disabled={!canSave}
+                  className="w-full py-2.5 px-4 rounded-xl bg-teal-600 text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-teal-700 disabled:opacity-40 transition"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Verify Playtest (Unlocks ★ & Leaderboard)
+                </button>
+                <button
+                  onClick={() => {
+                    setPublishedResult(null);
+                    setPublishError('');
+                    setShowPublishModal(true);
+                  }}
+                  disabled={!canSave}
+                  className="w-full py-2 px-4 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-elevated)] text-[var(--ink-primary)] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[var(--paper-surface)] disabled:opacity-40 transition"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
+                  Publish Unverified (No ★ or Leaderboard)
+                </button>
+              </div>
             ) : (
               <div className="space-y-2">
                 <button
@@ -1227,7 +1249,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
       </div>
 
       {/* Publish to Community Popup Modal (Nickname + Secret PIN + Public Clue Title) */}
-      {showPublishModal && isCurrentlyVerified && verifiedStamp && (
+      {showPublishModal && canSave && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="max-w-md w-full rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -1277,8 +1299,15 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                 </div>
 
                 <p className="text-[11px] text-[var(--ink-muted)]">
-                  3★ Time Goal: <strong>{formatClock(publishedResult.parSeconds)}</strong>{' '}
-                  • Keep your Nickname (<strong>@{creatorName.trim()}</strong>) and PIN safe
+                  {publishedResult.isVerified ? (
+                    <>
+                      3★ Time Goal:{' '}
+                      <strong>{formatClock(publishedResult.parSeconds)}</strong> •{' '}
+                    </>
+                  ) : (
+                    <>Published as Unverified (no stars or leaderboard) • </>
+                  )}
+                  Keep your Nickname (<strong>@{creatorName.trim()}</strong>) and PIN safe
                   to manage or unpublish anytime.
                 </p>
 
@@ -1299,15 +1328,34 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
               </div>
             ) : (
               <form onSubmit={handlePublishSubmit} className="space-y-3 text-xs">
-                <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
-                  <span className="font-semibold inline-flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" />
-                    Creator Verified (0 Hints)
-                  </span>
-                  <span className="font-mono font-bold">
-                    {formatClock(verifiedStamp.clearSeconds)}
-                  </span>
-                </div>
+                {isCurrentlyVerified && verifiedStamp ? (
+                  <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+                    <span className="font-semibold inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4" />
+                      Creator Verified (0 Hints)
+                    </span>
+                    <span className="font-mono font-bold">
+                      {formatClock(verifiedStamp.clearSeconds)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="px-3 py-2.5 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[var(--ink-muted)] leading-snug">
+                      Publishing <strong>Unverified</strong> — playable & commentable, with no
+                      3★ stars or leaderboard.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPublishModal(false);
+                        setIsPlaytestingVerify(true);
+                      }}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-bold hover:bg-teal-700 transition"
+                    >
+                      Verify First
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="font-semibold block">
@@ -1361,60 +1409,62 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold">
-                      3★ Time Goal (≥ {formatClock(verifiedStamp.clearSeconds)})
-                    </label>
-                    <span className="font-mono font-bold text-[var(--accent-primary)]">
-                      {formatClock(parSecondsInput)}
-                    </span>
+                {isCurrentlyVerified && verifiedStamp && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between">
+                      <label className="font-semibold">
+                        3★ Time Goal (≥ {formatClock(verifiedStamp.clearSeconds)})
+                      </label>
+                      <span className="font-mono font-bold text-[var(--accent-primary)]">
+                        {formatClock(parSecondsInput)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        {
+                          label: 'Fast (1.3×)',
+                          sec: Math.max(
+                            verifiedStamp.clearSeconds,
+                            Math.ceil((verifiedStamp.clearSeconds * 1.3) / 5) * 5
+                          ),
+                        },
+                        {
+                          label: 'Standard (1.8×)',
+                          sec: Math.max(
+                            verifiedStamp.clearSeconds,
+                            Math.max(
+                              60,
+                              Math.ceil((verifiedStamp.clearSeconds * 1.8) / 15) * 15
+                            )
+                          ),
+                        },
+                        {
+                          label: 'Relaxed (2.5×)',
+                          sec: Math.max(
+                            verifiedStamp.clearSeconds,
+                            Math.max(
+                              90,
+                              Math.ceil((verifiedStamp.clearSeconds * 2.5) / 15) * 15
+                            )
+                          ),
+                        },
+                      ].map((preset) => (
+                        <button
+                          type="button"
+                          key={preset.label}
+                          onClick={() => setParSecondsInput(preset.sec)}
+                          className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition ${
+                            parSecondsInput === preset.sec
+                              ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-transparent'
+                              : 'border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]'
+                          }`}
+                        >
+                          {preset.label} ({formatClock(preset.sec)})
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[
-                      {
-                        label: 'Fast (1.3×)',
-                        sec: Math.max(
-                          verifiedStamp.clearSeconds,
-                          Math.ceil((verifiedStamp.clearSeconds * 1.3) / 5) * 5
-                        ),
-                      },
-                      {
-                        label: 'Standard (1.8×)',
-                        sec: Math.max(
-                          verifiedStamp.clearSeconds,
-                          Math.max(
-                            60,
-                            Math.ceil((verifiedStamp.clearSeconds * 1.8) / 15) * 15
-                          )
-                        ),
-                      },
-                      {
-                        label: 'Relaxed (2.5×)',
-                        sec: Math.max(
-                          verifiedStamp.clearSeconds,
-                          Math.max(
-                            90,
-                            Math.ceil((verifiedStamp.clearSeconds * 2.5) / 15) * 15
-                          )
-                        ),
-                      },
-                    ].map((preset) => (
-                      <button
-                        type="button"
-                        key={preset.label}
-                        onClick={() => setParSecondsInput(preset.sec)}
-                        className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition ${
-                          parSecondsInput === preset.sec
-                            ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-transparent'
-                            : 'border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]'
-                        }`}
-                      >
-                        {preset.label} ({formatClock(preset.sec)})
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 {publishError && (
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 font-medium">

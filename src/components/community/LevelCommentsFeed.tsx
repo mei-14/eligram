@@ -4,6 +4,7 @@ import {
   CommunityCommentEntry,
   deleteOwnThreadComment,
   fetchThreadComments,
+  getCachedThreadComments,
   getSavedCreatorNickname,
   getSavedPlayerNickname,
   savePlayerNickname,
@@ -63,8 +64,12 @@ export const LevelCommentsFeed: React.FC<LevelCommentsFeedProps> = ({
   compact = false,
   onCommentsCountChange,
 }) => {
-  const [items, setItems] = useState<CommunityCommentEntry[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [items, setItems] = useState<CommunityCommentEntry[]>(
+    () => getCachedThreadComments(levelDbId) ?? []
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => getCachedThreadComments(levelDbId) === null
+  );
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   const [displayName, setDisplayName] = useState<string>(
@@ -98,7 +103,13 @@ export const LevelCommentsFeed: React.FC<LevelCommentsFeedProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = getCachedThreadComments(levelDbId);
+    if (cached !== null) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     fetchThreadComments(levelDbId)
       .then((list) => {
         if (!cancelled) {

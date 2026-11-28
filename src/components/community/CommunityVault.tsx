@@ -7,9 +7,12 @@ import {
   fetchCommunityLevels,
   fetchLevelLeaderboard,
   fetchThreadComments,
+  getCachedCommunityLevels,
+  getCachedLeaderboard,
   getSavedCreatorNickname,
   LeaderboardEntry,
   moderateThreadComment,
+  prefetchThreadComments,
   toggleCommunityLike,
   unpublishCommunityLevel,
   updateCommunityLevelMeta,
@@ -54,12 +57,17 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
   onOpenStudio,
   onBackToHub,
 }) => {
-  const [records, setRecords] = useState<CommunityLevelRecord[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [records, setRecords] = useState<CommunityLevelRecord[]>(
+    () => getCachedCommunityLevels('newest') ?? []
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => getCachedCommunityLevels('newest') === null
+  );
   const [loadError, setLoadError] = useState<string>('');
 
   const [sortBy, setSortBy] = useState<CommunitySortBy>('newest');
   const [showBookmarkedOnly, setShowBookmarkedOnly] = useState<boolean>(false);
+  const [verifiedOnly, setVerifiedOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [tierFilter, setTierFilter] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -99,27 +107,33 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
   const [commentsTarget, setCommentsTarget] =
     useState<CommunityLevelRecord | null>(null);
 
-  const loadLevels = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const list = await fetchCommunityLevels({
-        sortBy,
-        onlyIds: showBookmarkedOnly
-          ? Array.from(bookmarkedSet)
-          : undefined,
-      });
-      setRecords(list);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : 'Could not reach Community Vault server.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [sortBy, showBookmarkedOnly]);
+  const loadLevels = useCallback(
+    async (manualRefresh = false) => {
+      const cached = getCachedCommunityLevels(sortBy);
+      if (cached && !manualRefresh) {
+        setRecords(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      setLoadError('');
+      try {
+        const list = await fetchCommunityLevels({ sortBy });
+        setRecords(list);
+      } catch (err) {
+        if (!cached) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach Community Vault server.'
+          );
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [sortBy]
+  );
 
   useEffect(() => {
     loadLevels();
@@ -129,6 +143,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return records.filter((rec) => {
       if (showBookmarkedOnly && !bookmarkedSet.has(rec.id)) return false;
+      if (verifiedOnly && !rec.isVerified) return false;
       if (tierFilter !== null && rec.difficultyTier !== tierFilter) return false;
       if (!q) return true;
       return (
@@ -137,7 +152,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
         rec.creatorName.toLowerCase().includes(q.replace(/^@/, ''))
       );
     });
-  }, [records, searchQuery, tierFilter, showBookmarkedOnly, bookmarkedSet]);
+  }, [records, searchQuery, tierFilter, showBookmarkedOnly, verifiedOnly, bookmarkedSet]);
 
   const handleLikeClick = async (
     e: React.MouseEvent,
@@ -174,6 +189,15 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
   ) => {
     e.stopPropagation();
     setLeaderboardTarget(rec);
+    const cached = getCachedLeaderboard(rec.id);
+    if (cached !== null) {
+      setLeaderboardEntries(cached);
+      setLoadingLeaderboard(false);
+      fetchLevelLeaderboard(rec.id)
+        .then((rows) => setLeaderboardEntries(rows))
+        .catch(() => {});
+      return;
+    }
     setLoadingLeaderboard(true);
     setLeaderboardEntries([]);
     try {
@@ -390,7 +414,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               <span>({bookmarkedSet.size})</span>
             </button>
             <button
-              onClick={loadLevels}
+              onClick={() => loadLevels(true)}
               disabled={loading}
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
               title="Refresh Community Levels"
@@ -449,8 +473,20 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
           </div>
         </div>
 
-        {/* Difficulty Tier Pills */}
+        {/* Difficulty Tier & Verified Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            onClick={() => setVerifiedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition border ${
+              verifiedOnly
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-[var(--paper-surface)] border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+            }`}
+            title="Show only 0-Hint Creator Verified puzzles (with 3★ & Leaderboard)"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Verified Only
+          </button>
           <button
             onClick={() => setTierFilter(null)}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition ${
@@ -493,13 +529,13 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               {loadError}
             </p>
             <button
-              onClick={loadLevels}
+              onClick={() => loadLevels(true)}
               className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
             >
               Retry Connection
             </button>
           </div>
-        ) : loading ? (
+        ) : loading && records.length === 0 ? (
           <div className="py-16 text-center text-sm font-mono text-[var(--ink-muted)]">
             Loading Community Vault levels...
           </div>
@@ -556,16 +592,18 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               const solved = prog?.status === 'solved' || rec.clearedByMe;
               const inProg = !solved && prog?.status === 'in_progress';
               const unlockedReveal = prog?.unlockedReveal;
-              const earnedStars = solved
-                ? prog?.bestStars ??
-                  (prog?.bestSeconds !== undefined || prog?.elapsedSeconds !== undefined
-                    ? computeEarnedStars(
-                        prog?.bestSeconds ?? prog?.elapsedSeconds ?? rec.parSeconds,
-                        prog?.hintsUsed ?? 0,
-                        rec.parSeconds
-                      )
-                    : 3)
-                : 0;
+              const earnedStars =
+                solved && rec.isVerified
+                  ? prog?.bestStars ??
+                    (prog?.bestSeconds !== undefined ||
+                    prog?.elapsedSeconds !== undefined
+                      ? computeEarnedStars(
+                          prog?.bestSeconds ?? prog?.elapsedSeconds ?? rec.parSeconds,
+                          prog?.hintsUsed ?? 0,
+                          rec.parSeconds
+                        )
+                      : 3)
+                  : 0;
               const clearRate =
                 rec.playsCount > 0
                   ? Math.min(
@@ -600,19 +638,21 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
-                        title={`Creator Verified with 0 hints in ${formatClock(
-                          rec.creatorClearSeconds
-                        )}`}
-                      >
-                        <ShieldCheck className="w-3 h-3" />
-                        <span className="hidden sm:inline">Verified</span>
-                      </span>
+                      {rec.isVerified && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
+                          title={`Creator Verified with 0 hints in ${formatClock(
+                            rec.creatorClearSeconds
+                          )}`}
+                        >
+                          <ShieldCheck className="w-3 h-3" />
+                          <span className="hidden sm:inline">Verified</span>
+                        </span>
+                      )}
                       <button
                         onClick={(e) => handleOpenCreatorCommands(e, rec)}
                         className="p-1 rounded-lg border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-amber-500 hover:bg-[var(--paper-elevated)] transition"
-                        title="Creator Commands (Unpublish / Edit Time Goal with PIN)"
+                        title="Creator Commands (Unpublish / Edit with PIN)"
                       >
                         <KeyRound className="w-3 h-3" />
                       </button>
@@ -643,14 +683,22 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                         <span className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] font-semibold">
                           T{rec.difficultyTier} • {rec.difficultyLabel}
                         </span>
-                        <span className="text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
-                          3★ under {formatClock(rec.parSeconds)}
-                        </span>
-                        {rec.fastestClearSeconds && (
-                          <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                            <Zap className="w-2.5 h-2.5" />
-                            WR {formatClock(rec.fastestClearSeconds)} (@
-                            {rec.fastestPlayerName})
+                        {rec.isVerified ? (
+                          <>
+                            <span className="text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
+                              3★ under {formatClock(rec.parSeconds)}
+                            </span>
+                            {rec.fastestClearSeconds && (
+                              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                <Zap className="w-2.5 h-2.5" />
+                                WR {formatClock(rec.fastestClearSeconds)} (@
+                                {rec.fastestPlayerName})
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[10px] sm:text-[11px] text-[var(--ink-muted)]">
+                            Casual • Unverified
                           </span>
                         )}
                       </div>
@@ -666,20 +714,26 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                             ? unlockedReveal.title
                             : rec.publicTitle}
                         </h3>
-                        {solved && (
-                          <span className="inline-flex items-center gap-0.5 shrink-0">
-                            {[1, 2, 3].map((n) => (
-                              <Star
-                                key={n}
-                                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
-                                  n <= earnedStars
-                                    ? 'fill-amber-400 text-amber-500'
-                                    : 'text-stone-300 dark:text-zinc-700'
-                                }`}
-                              />
-                            ))}
-                          </span>
-                        )}
+                        {solved &&
+                          (rec.isVerified ? (
+                            <span className="inline-flex items-center gap-0.5 shrink-0">
+                              {[1, 2, 3].map((n) => (
+                                <Star
+                                  key={n}
+                                  className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+                                    n <= earnedStars
+                                      ? 'fill-amber-400 text-amber-500'
+                                      : 'text-stone-300 dark:text-zinc-700'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                              <Check className="w-2.5 h-2.5" />
+                              Solved
+                            </span>
+                          ))}
                       </div>
                       <p className="text-[11px] sm:text-xs text-[var(--ink-muted)] truncate">
                         @{rec.creatorName} · {rec.playsCount}p ({clearRate}%)
@@ -707,6 +761,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
                         <button
                           onClick={() => handleOpenComments(rec)}
+                          onPointerEnter={() => prefetchThreadComments(rec.id)}
                           className="flex-1 inline-flex items-center justify-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg sm:rounded-xl border border-[var(--paper-border)] text-[11px] sm:text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--accent-primary)] transition"
                           title="Comments"
                         >
@@ -734,14 +789,15 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                           />
                         </button>
 
-                        <button
-                          onClick={(e) => handleOpenLeaderboard(e, rec)}
-                          className="inline-flex items-center gap-0.5 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-lg sm:rounded-xl border border-[var(--paper-border)] text-[11px] sm:text-xs font-semibold text-[var(--ink-muted)] hover:text-amber-500 transition"
-                          title="View Top-50 No-Hint Speed Leaderboard"
-                        >
-                          <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500" />
-                          <span className="hidden sm:inline">50</span>
-                        </button>
+                        {rec.isVerified && (
+                          <button
+                            onClick={(e) => handleOpenLeaderboard(e, rec)}
+                            className="p-1 sm:p-1.5 rounded-lg sm:rounded-xl border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-amber-500 transition"
+                            title="View Top-50 No-Hint Speed Leaderboard"
+                          >
+                            <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500" />
+                          </button>
+                        )}
                       </div>
 
                       <button
@@ -903,7 +959,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                     : 'text-[var(--ink-muted)]'
                 }`}
               >
-                Title / Time
+                {creatorTarget.isVerified ? 'Title / Time' : 'Edit Title'}
               </button>
               <button
                 type="button"
@@ -970,22 +1026,24 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                       className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="font-semibold block">
-                      3★ Time Goal in seconds (min {creatorTarget.creatorClearSeconds}s)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={creatorTarget.creatorClearSeconds}
-                      max={86400}
-                      value={cmdParSeconds}
-                      onChange={(e) =>
-                        setCmdParSeconds(Number(e.target.value) || 60)
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] font-mono"
-                    />
-                  </div>
+                  {creatorTarget.isVerified && (
+                    <div className="space-y-1">
+                      <label className="font-semibold block">
+                        3★ Time Goal in seconds (min {creatorTarget.creatorClearSeconds}s)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={creatorTarget.creatorClearSeconds}
+                        max={86400}
+                        value={cmdParSeconds}
+                        onChange={(e) =>
+                          setCmdParSeconds(Number(e.target.value) || 60)
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] font-mono"
+                      />
+                    </div>
+                  )}
                 </div>
               ) : creatorTab === 'comments' ? (
                 <div className="space-y-2 pt-1">
