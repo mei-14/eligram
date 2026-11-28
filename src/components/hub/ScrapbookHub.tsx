@@ -4,7 +4,7 @@ import {
   EligramLevel,
   EligramSaveState,
 } from '../../types/eligram';
-import { PixelArtRevealView } from '../reveal/PixelArtRevealModal';
+import { PixelArtRevealView } from '../reveal/PixelArtRevealView';
 import {
   computeEarnedStars,
   formatClock,
@@ -102,6 +102,17 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
         : orderedChapters.filter((c) => c.id === selectedChapterId),
     [orderedChapters, selectedChapterId]
   );
+
+  const levelsByChapter = useMemo(() => {
+    const map = new Map<string, EligramLevel[]>();
+    for (const lvl of allLevels) {
+      const list = map.get(lvl.chapterId);
+      if (list) list.push(lvl);
+      else map.set(lvl.chapterId, [lvl]);
+    }
+    map.forEach((list) => list.sort((a, b) => a.order - b.order));
+    return map;
+  }, [allLevels]);
 
   const openFullChapter = (chapterId: string) => {
     setSelectedChapterId(chapterId);
@@ -263,9 +274,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
       {/* Chapters & Polaroid Cards Grid */}
       <main className="max-w-6xl mx-auto px-3.5 sm:px-8 py-4 sm:py-5 space-y-6 sm:space-y-8">
         {visibleChapters.map((chapter) => {
-          const levels = allLevels
-            .filter((l) => l.chapterId === chapter.id)
-            .sort((a, b) => a.order - b.order);
+          const levels = levelsByChapter.get(chapter.id) ?? [];
 
           const chapterSolvedCount = levels.filter(
             (l) => saveState.progressByLevel[l.id]?.status === 'solved'
@@ -329,8 +338,8 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                   !isOverviewMode ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
                 } gap-2.5 sm:gap-4`}
               >
-                {displayedLevels.map((lvl) => {
-                  const chapterIndex = levels.findIndex((x) => x.id === lvl.id);
+                {displayedLevels.map((lvl, displayIdx) => {
+                  const chapterIndex = displayIdx;
                   const prog = saveState.progressByLevel[lvl.id];
                   const solved = prog?.status === 'solved';
                   const inProg = prog?.status === 'in_progress';
@@ -339,12 +348,21 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                   const isCustom = customLevelIds.has(lvl.id);
 
                   const markedCount = prog
-                    ? prog.cells.filter((v) => v !== 0).length
+                    ? prog.cells.reduce((acc, v) => acc + (v !== 0 ? 1 : 0), 0)
                     : 0;
                   const pct = Math.min(
                     99,
                     Math.round((markedCount / lvl.cellCount) * 100)
                   );
+                  const parSecs = getLevelParSeconds(lvl);
+                  const cardStars = solved
+                    ? prog?.bestStars ??
+                      computeEarnedStars(
+                        prog?.bestSeconds ?? prog?.elapsedSeconds ?? 60,
+                        prog?.hintsUsed ?? 0,
+                        parSecs
+                      )
+                    : 0;
 
                   return (
                     <div
@@ -451,25 +469,16 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                           </span>
                           {solved ? (
                             <span className="inline-flex items-center gap-0.5 shrink-0">
-                              {[1, 2, 3].map((n) => {
-                                const cardStars =
-                                  prog?.bestStars ??
-                                  computeEarnedStars(
-                                    prog?.bestSeconds ?? prog?.elapsedSeconds ?? 60,
-                                    prog?.hintsUsed ?? 0,
-                                    getLevelParSeconds(lvl)
-                                  );
-                                return (
-                                  <Star
-                                    key={n}
-                                    className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
-                                      n <= cardStars
-                                        ? 'fill-amber-400 text-amber-500'
-                                        : 'text-stone-300 dark:text-zinc-700'
-                                    }`}
-                                  />
-                                );
-                              })}
+                              {[1, 2, 3].map((n) => (
+                                <Star
+                                  key={n}
+                                  className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+                                    n <= cardStars
+                                      ? 'fill-amber-400 text-amber-500'
+                                      : 'text-stone-300 dark:text-zinc-700'
+                                  }`}
+                                />
+                              ))}
                             </span>
                           ) : (
                             <span className="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--paper-elevated)] text-[var(--ink-muted)] shrink-0">
@@ -490,7 +499,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                               ? `${pct}% done`
                               : isCustom
                               ? 'Custom Puzzle'
-                              : `3★ under ${formatClock(getLevelParSeconds(lvl))}`}
+                              : `3★ under ${formatClock(parSecs)}`}
                           </span>
                           {solved && prog?.bestSeconds !== undefined && (
                             <span className="font-mono shrink-0">

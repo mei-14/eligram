@@ -669,25 +669,32 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     }));
   };
 
-  const handleFillCageRemainder = (cage: CageConstraint) => {
-    const updates: { cell: number; state: CellVal }[] = [];
-    for (const idx of cage.cells) {
-      if (cells[idx] === 0) updates.push({ cell: idx, state: 2 });
-    }
-    if (updates.length > 0) {
-      soundFX.playLineComplete();
-      handleApplyCells(updates);
-    }
-  };
+  const cellsRef = useRef<number[]>(cells);
+  cellsRef.current = cells;
 
-  const toggleClueStrike = (lineId: string) => {
+  const handleFillCageRemainder = useCallback(
+    (cage: CageConstraint) => {
+      const curCells = cellsRef.current;
+      const updates: { cell: number; state: CellVal }[] = [];
+      for (const idx of cage.cells) {
+        if (curCells[idx] === 0) updates.push({ cell: idx, state: 2 });
+      }
+      if (updates.length > 0) {
+        soundFX.playLineComplete();
+        handleApplyCells(updates);
+      }
+    },
+    [handleApplyCells]
+  );
+
+  const toggleClueStrike = useCallback((lineId: string) => {
     setManualStrikes((prev) => {
       const next = new Set(prev);
       if (next.has(lineId)) next.delete(lineId);
       else next.add(lineId);
       return next;
     });
-  };
+  }, []);
 
   const curHint = telemetry?.nextHint;
   const hintFocusLines = useMemo(

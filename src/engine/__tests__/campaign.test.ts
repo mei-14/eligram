@@ -25,6 +25,10 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
 
       const solvedBinary = report.board.map((v) => (v === 1 ? 1 : 0));
       expect(computeSolutionHash(solvedBinary)).toBe(level.solutionHash);
+      expect(
+        level.difficulty,
+        `Level ${level.id} precomputed difficulty must match solver`
+      ).toEqual(report.humanDifficulty);
 
       // Verify all Torus puzzles wrap on BOTH X and Y axes and actively wrap across both seams!
       if (level.modeTag === 'torus') {

@@ -1,15 +1,10 @@
 import {
   BoardAssistTelemetry,
+  CageConstraint,
   EligramLevel,
   SolverReport,
   TopologySpec,
 } from '../types/eligram';
-import {
-  analyzeBoardAssist,
-  solvePuzzle,
-  synthesizeCageRescue,
-} from './solver';
-import { CageConstraint } from '../types/eligram';
 
 let workerInstance: Worker | null = null;
 let nextReqId = 1;
@@ -43,10 +38,13 @@ function getWorker(): Worker | null {
   return workerInstance;
 }
 
-function callWorker<T>(payload: Record<string, unknown>, fallback: () => T): Promise<T> {
+function callWorker<T>(
+  payload: Record<string, unknown>,
+  fallback: () => Promise<T>
+): Promise<T> {
   const w = getWorker();
   if (!w) {
-    return Promise.resolve(fallback());
+    return fallback();
   }
   const id = nextReqId++;
   return new Promise<T>((resolve, reject) => {
@@ -64,7 +62,10 @@ export function requestBoardAssist(
 ): Promise<BoardAssistTelemetry> {
   return callWorker(
     { type: 'assist', level, playerCells },
-    () => analyzeBoardAssist(level, playerCells)
+    async () => {
+      const { analyzeBoardAssist } = await import('./solver');
+      return analyzeBoardAssist(level, playerCells);
+    }
   );
 }
 
@@ -74,7 +75,10 @@ export function requestSolveLevel(
 ): Promise<SolverReport> {
   return callWorker(
     { type: 'solve', level, initialBoard },
-    () => solvePuzzle(level, initialBoard, 5)
+    async () => {
+      const { solvePuzzle } = await import('./solver');
+      return solvePuzzle(level, initialBoard, 5);
+    }
   );
 }
 
@@ -90,6 +94,9 @@ export function requestCageRescue(
 }> {
   return callWorker(
     { type: 'cage_rescue', topology, solutionBits, rules },
-    () => synthesizeCageRescue(topology, solutionBits, rules)
+    async () => {
+      const { synthesizeCageRescue } = await import('./solver');
+      return synthesizeCageRescue(topology, solutionBits, rules);
+    }
   );
 }

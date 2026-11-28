@@ -13,7 +13,7 @@ import {
   computeSolutionHash,
   deriveStandardLines,
 } from '../engine/topology';
-import { solvePuzzle, synthesizeCageRescue } from '../engine/solver';
+import { PRECOMPUTED_CAMPAIGN_META } from './campaignMeta';
 
 export const CHAPTERS: EligramChapter[] = [
   {
@@ -137,8 +137,18 @@ interface BuildLevelSpec {
   manualCages?: { cells: number[]; value?: number }[];
 }
 
+function getTopologyCellCount(topology: TopologySpec): number {
+  if (topology.kind === 'hex') {
+    const R = topology.radius;
+    return 3 * R * (R - 1) + 1;
+  }
+  if (topology.kind === 'dual') {
+    return topology.width * topology.height * 2;
+  }
+  return topology.width * topology.height;
+}
+
 function buildVerifiedLevel(spec: BuildLevelSpec): EligramLevel {
-  const graph = buildTopologyGraph(spec.topology);
   let lines = deriveStandardLines(spec.topology, spec.bits);
 
   if (spec.fogLineIds) {
@@ -168,6 +178,26 @@ function buildVerifiedLevel(spec: BuildLevelSpec): EligramLevel {
     });
   }
 
+  const precomputed = PRECOMPUTED_CAMPAIGN_META[spec.id];
+  if (precomputed) {
+    return {
+      id: spec.id,
+      chapterId: spec.chapterId,
+      order: spec.order ?? 1,
+      titlePreview: spec.reveal.title,
+      modeTag: spec.modeTag,
+      topology: spec.topology,
+      cellCount: getTopologyCellCount(spec.topology),
+      lines,
+      cages: precomputed.cages ?? [],
+      rules: spec.rules ?? {},
+      difficulty: precomputed.difficulty,
+      solutionHash: computeSolutionHash(spec.bits),
+      reveal: spec.reveal,
+    };
+  }
+
+  const graph = buildTopologyGraph(spec.topology);
   let cages: CageConstraint[] = [];
   if (spec.manualCages && spec.manualCages.length > 0) {
     const raw = spec.manualCages.map((mc) => ({
@@ -186,7 +216,7 @@ function buildVerifiedLevel(spec: BuildLevelSpec): EligramLevel {
     }));
   }
 
-  const candidate: EligramLevel = {
+  return {
     id: spec.id,
     chapterId: spec.chapterId,
     order: spec.order ?? 1,
@@ -197,36 +227,10 @@ function buildVerifiedLevel(spec: BuildLevelSpec): EligramLevel {
     lines,
     cages,
     rules: spec.rules ?? {},
-    difficulty: { maxTier: 1, label: 'Gentle' },
+    difficulty: { maxTier: 2, label: 'Clever' },
     solutionHash: computeSolutionHash(spec.bits),
     reveal: spec.reveal,
   };
-
-  let rep = solvePuzzle(candidate, undefined, 5, graph);
-  if (!rep.solved) {
-    const rescue = synthesizeCageRescue(spec.topology, spec.bits, spec.rules);
-    const mergedRaw = [
-      ...cages.map((c) => ({ cells: c.cells, value: c.value ?? 0 })),
-      ...rescue.cages.map((c) => ({ cells: c.cells, value: c.value ?? 0 })),
-    ];
-    const colors = colorCagesPlanar(mergedRaw, graph.neighbors);
-    candidate.cages = mergedRaw.map((rc, idx) => ({
-      id: `${spec.id}_cg_${idx}`,
-      cells: rc.cells,
-      operator: 'eq',
-      value: rc.value,
-      colorIndex: colors[idx],
-    }));
-    rep = solvePuzzle(candidate, undefined, 5, graph);
-
-    if (!rep.solved && spec.fogLineIds) {
-      candidate.lines = deriveStandardLines(spec.topology, spec.bits);
-      rep = solvePuzzle(candidate, undefined, 5, graph);
-    }
-  }
-
-  candidate.difficulty = rep.humanDifficulty;
-  return candidate;
 }
 
 // ============================================================================

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AssistProfile,
   EligramLevel,
@@ -11,14 +11,36 @@ import {
   loadSaveState,
   persistSaveState,
 } from './storage/saveStore';
-import { solvePuzzle } from './engine/solver';
 import { soundFX } from './utils/sound';
 import { ScrapbookHub } from './components/hub/ScrapbookHub';
-import { PuzzleWorkspace } from './components/workspace/PuzzleWorkspace';
-import { CustomMemoryStudio } from './components/studio/CustomMemoryStudio';
-import { CommunityVault } from './components/community/CommunityVault';
-import { SaveSyncModal } from './components/hub/SaveSyncModal';
-import { CommunityLevelRecord } from './services/communityService';
+import type { CommunityLevelRecord } from './services/communityService';
+
+const loadPuzzleWorkspace = () =>
+  import('./components/workspace/PuzzleWorkspace');
+const loadCustomMemoryStudio = () =>
+  import('./components/studio/CustomMemoryStudio');
+const loadCommunityVault = () =>
+  import('./components/community/CommunityVault');
+const loadSaveSyncModal = () => import('./components/hub/SaveSyncModal');
+
+const PuzzleWorkspace = React.lazy(() =>
+  loadPuzzleWorkspace().then((m) => ({ default: m.PuzzleWorkspace }))
+);
+const CustomMemoryStudio = React.lazy(() =>
+  loadCustomMemoryStudio().then((m) => ({ default: m.CustomMemoryStudio }))
+);
+const CommunityVault = React.lazy(() =>
+  loadCommunityVault().then((m) => ({ default: m.CommunityVault }))
+);
+const SaveSyncModal = React.lazy(() =>
+  loadSaveSyncModal().then((m) => ({ default: m.SaveSyncModal }))
+);
+
+const ScreenFallback: React.FC = () => (
+  <div className="min-h-screen flex items-center justify-center bg-[var(--paper-bg)] text-[var(--ink-muted)] text-xs font-mono">
+    Opening view...
+  </div>
+);
 
 type ActiveScreen =
   | { view: 'hub' }
@@ -34,12 +56,6 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     loadSaveState().then((st) => {
-      // Re-calibrate difficulty badges on any previously saved custom puzzles
-      const recalibratedCustom = st.customLevels.map((lvl) => {
-        const rep = solvePuzzle(lvl, undefined, 5);
-        return { ...lvl, difficulty: rep.humanDifficulty };
-      });
-
       // One-time reset of all Torus puzzles after upgrading them to full 2-axis (X + Y) wrapping
       const nextProgress = { ...st.progressByLevel };
       let nextSeen = st.seenTutorials ?? [];
@@ -55,19 +71,59 @@ export const App: React.FC = () => {
         nextSeen = nextSeen.filter((t) => t !== 'torus');
       }
 
+      const needsCustomCalibration =
+        !st.customDifficultyCalibrated && st.customLevels.length > 0;
+
       const updated: EligramSaveState = {
         ...st,
         torusV2ResetDone: true,
+        customDifficultyCalibrated: !needsCustomCalibration,
         seenTutorials: nextSeen,
         progressByLevel: nextProgress,
-        customLevels: recalibratedCustom,
       };
       setSaveState(updated);
       soundFX.enabled = updated.soundEnabled;
       document.documentElement.classList.toggle('dark', updated.theme === 'dark');
       setLoaded(true);
+
+      // One-time off-thread difficulty calibration for legacy saved custom levels
+      if (needsCustomCalibration) {
+        import('./engine/workerClient').then(async ({ requestSolveLevel }) => {
+          const calibrated = await Promise.all(
+            st.customLevels.map(async (lvl) => {
+              const rep = await requestSolveLevel(lvl);
+              return { ...lvl, difficulty: rep.humanDifficulty };
+            })
+          );
+          setSaveState((prev) => ({
+            ...prev,
+            customDifficultyCalibrated: true,
+            customLevels: calibrated,
+          }));
+        });
+      }
     });
   }, []);
+
+  // Warm secondary screens in idle background after initial Hub paint so clicks are instant
+  useEffect(() => {
+    if (!loaded) return;
+    const prefetch = () => {
+      void loadPuzzleWorkspace();
+      void loadCommunityVault();
+      void loadCustomMemoryStudio();
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const t = setTimeout(prefetch, 350);
+    return () => clearTimeout(t);
+  }, [loaded]);
 
   const latestSaveRef = React.useRef<EligramSaveState>(saveState);
   latestSaveRef.current = saveState;
@@ -206,37 +262,41 @@ export const App: React.FC = () => {
       ? saveState.customLevels.find((l) => l.id === screen.editingLevelId)
       : undefined;
     return (
-      <CustomMemoryStudio
-        key={editingLevel?.id ?? 'new'}
-        existingCustomLevels={saveState.customLevels}
-        editingLevel={editingLevel}
-        assistProfile={saveState.assistProfile}
-        seenTutorials={saveState.seenTutorials ?? []}
-        onMarkTutorialSeen={handleMarkTutorialSeen}
-        onChangeAssistProfile={handleChangeAssist}
-        onSaveCustomLevel={handleSaveCustomLevel}
-        onSaveLevelProgress={handleSaveLevelProgress}
-        onOpenCommunityVault={() => setScreen({ view: 'community' })}
-        onBack={() => setScreen({ view: 'hub' })}
-      />
+      <Suspense fallback={<ScreenFallback />}>
+        <CustomMemoryStudio
+          key={editingLevel?.id ?? 'new'}
+          existingCustomLevels={saveState.customLevels}
+          editingLevel={editingLevel}
+          assistProfile={saveState.assistProfile}
+          seenTutorials={saveState.seenTutorials ?? []}
+          onMarkTutorialSeen={handleMarkTutorialSeen}
+          onChangeAssistProfile={handleChangeAssist}
+          onSaveCustomLevel={handleSaveCustomLevel}
+          onSaveLevelProgress={handleSaveLevelProgress}
+          onOpenCommunityVault={() => setScreen({ view: 'community' })}
+          onBack={() => setScreen({ view: 'hub' })}
+        />
+      </Suspense>
     );
   }
 
   if (screen.view === 'community') {
     return (
-      <CommunityVault
-        saveState={saveState}
-        onToggleBookmark={handleToggleBookmark}
-        onPlayCommunityLevel={(record) =>
-          setScreen({
-            view: 'play',
-            levelId: record.level.id,
-            communityRecord: record,
-          })
-        }
-        onOpenStudio={() => setScreen({ view: 'studio' })}
-        onBackToHub={() => setScreen({ view: 'hub' })}
-      />
+      <Suspense fallback={<ScreenFallback />}>
+        <CommunityVault
+          saveState={saveState}
+          onToggleBookmark={handleToggleBookmark}
+          onPlayCommunityLevel={(record) =>
+            setScreen({
+              view: 'play',
+              levelId: record.level.id,
+              communityRecord: record,
+            })
+          }
+          onOpenStudio={() => setScreen({ view: 'studio' })}
+          onBackToHub={() => setScreen({ view: 'hub' })}
+        />
+      </Suspense>
     );
   }
 
@@ -248,43 +308,45 @@ export const App: React.FC = () => {
         commRec.id
       );
       return (
-        <PuzzleWorkspace
-          level={commLevel}
-          initialProgress={saveState.progressByLevel[commLevel.id]}
-          assistProfile={saveState.assistProfile}
-          seenTutorials={saveState.seenTutorials ?? []}
-          closeLabel="Community Vault"
-          initialLiked={commRec.likedByMe}
-          isBookmarked={isBookmarked}
-          onToggleBookmark={() => handleToggleBookmark(commRec.id)}
-          onLikeToggled={(liked, likesCount) => {
-            setScreen((prev) =>
-              prev.view === 'play' && prev.communityRecord
-                ? {
-                    ...prev,
-                    communityRecord: {
-                      ...prev.communityRecord,
-                      likedByMe: liked,
-                      likesCount,
-                      level: {
-                        ...prev.communityRecord.level,
-                        communityMeta: prev.communityRecord.level.communityMeta
-                          ? {
-                              ...prev.communityRecord.level.communityMeta,
-                              likesCount,
-                            }
-                          : undefined,
+        <Suspense fallback={<ScreenFallback />}>
+          <PuzzleWorkspace
+            level={commLevel}
+            initialProgress={saveState.progressByLevel[commLevel.id]}
+            assistProfile={saveState.assistProfile}
+            seenTutorials={saveState.seenTutorials ?? []}
+            closeLabel="Community Vault"
+            initialLiked={commRec.likedByMe}
+            isBookmarked={isBookmarked}
+            onToggleBookmark={() => handleToggleBookmark(commRec.id)}
+            onLikeToggled={(liked, likesCount) => {
+              setScreen((prev) =>
+                prev.view === 'play' && prev.communityRecord
+                  ? {
+                      ...prev,
+                      communityRecord: {
+                        ...prev.communityRecord,
+                        likedByMe: liked,
+                        likesCount,
+                        level: {
+                          ...prev.communityRecord.level,
+                          communityMeta: prev.communityRecord.level.communityMeta
+                            ? {
+                                ...prev.communityRecord.level.communityMeta,
+                                likesCount,
+                              }
+                            : undefined,
+                        },
                       },
-                    },
-                  }
-                : prev
-            );
-          }}
-          onMarkTutorialSeen={handleMarkTutorialSeen}
-          onChangeAssistProfile={handleChangeAssist}
-          onSaveProgress={handleSaveLevelProgress}
-          onBack={() => setScreen({ view: 'community' })}
-        />
+                    }
+                  : prev
+              );
+            }}
+            onMarkTutorialSeen={handleMarkTutorialSeen}
+            onChangeAssistProfile={handleChangeAssist}
+            onSaveProgress={handleSaveLevelProgress}
+            onBack={() => setScreen({ view: 'community' })}
+          />
+        </Suspense>
       );
     }
 
@@ -297,21 +359,23 @@ export const App: React.FC = () => {
     const nextLevel = idx + 1 < allLevels.length ? allLevels[idx + 1] : undefined;
 
     return (
-      <PuzzleWorkspace
-        level={activeLevel}
-        initialProgress={saveState.progressByLevel[activeLevel.id]}
-        assistProfile={saveState.assistProfile}
-        seenTutorials={saveState.seenTutorials ?? []}
-        onMarkTutorialSeen={handleMarkTutorialSeen}
-        onChangeAssistProfile={handleChangeAssist}
-        onSaveProgress={handleSaveLevelProgress}
-        onBack={() => setScreen({ view: 'hub' })}
-        onNextLevel={
-          nextLevel
-            ? () => setScreen({ view: 'play', levelId: nextLevel.id })
-            : undefined
-        }
-      />
+      <Suspense fallback={<ScreenFallback />}>
+        <PuzzleWorkspace
+          level={activeLevel}
+          initialProgress={saveState.progressByLevel[activeLevel.id]}
+          assistProfile={saveState.assistProfile}
+          seenTutorials={saveState.seenTutorials ?? []}
+          onMarkTutorialSeen={handleMarkTutorialSeen}
+          onChangeAssistProfile={handleChangeAssist}
+          onSaveProgress={handleSaveLevelProgress}
+          onBack={() => setScreen({ view: 'hub' })}
+          onNextLevel={
+            nextLevel
+              ? () => setScreen({ view: 'play', levelId: nextLevel.id })
+              : undefined
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -344,17 +408,19 @@ export const App: React.FC = () => {
         }
       />
       {showSaveSync && (
-        <SaveSyncModal
-          saveState={saveState}
-          onRestoreSaveState={(next) => {
-            setSaveState(next);
-            setShowSaveSync(false);
-          }}
-          onImportGiftLevels={(lvls) => {
-            handleImportGiftLevels(lvls);
-          }}
-          onClose={() => setShowSaveSync(false)}
-        />
+        <Suspense fallback={null}>
+          <SaveSyncModal
+            saveState={saveState}
+            onRestoreSaveState={(next) => {
+              setSaveState(next);
+              setShowSaveSync(false);
+            }}
+            onImportGiftLevels={(lvls) => {
+              handleImportGiftLevels(lvls);
+            }}
+            onClose={() => setShowSaveSync(false)}
+          />
+        </Suspense>
       )}
     </>
   );

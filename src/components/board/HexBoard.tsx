@@ -40,7 +40,7 @@ function tokensToBeadList(line: LineConstraint): string[] {
   );
 }
 
-export const HexBoard: React.FC<HexBoardProps> = ({
+const HexBoardInner: React.FC<HexBoardProps> = ({
   level,
   cells,
   assistProfile,
@@ -89,24 +89,6 @@ export const HexBoard: React.FC<HexBoardProps> = ({
   const svgH = Math.round((gridHalfH + clueMargin) * 2);
   const cx0 = svgW / 2 + 12;
   const cy0 = svgH / 2;
-
-  const hexToPixel = (q: number, r: number) => ({
-    x: cx0 + hexR * Math.sqrt(3) * (q + r / 2),
-    y: cy0 + hexR * 1.5 * r,
-  });
-
-  const polyPoints = (cx: number, cy: number, rad: number) => {
-    const pts: string[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI / 180) * (60 * i - 30);
-      pts.push(
-        `${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(
-          1
-        )}`
-      );
-    }
-    return pts.join(' ');
-  };
 
   const linesByAxisCoord = useMemo(() => {
     const map = new Map<string, LineConstraint>();
@@ -185,14 +167,157 @@ export const HexBoard: React.FC<HexBoardProps> = ({
     }
   };
 
-  // Exact unit outward ray vectors for the 3 disjoint clue sides:
-  // 1. Horizontal (West -> East): outward from leftmost cell is (-1, 0)
-  // 2. NE -> SW: outward from top-rightmost cell is (+0.5, -sqrt(3)/2)
-  // 3. NW -> SE: outward from bottom-rightmost cell is (+0.5, +sqrt(3)/2)
-  const uxNE = 0.5;
-  const uyNE = -Math.sqrt(3) / 2;
-  const vxNW = 0.5;
-  const vyNW = Math.sqrt(3) / 2;
+  // Precompute all trigonometric polygon & clue-bead coordinates once per zoom/topology!
+  const { hClueLayouts, neClueLayouts, nwClueLayouts, hexCellGeoms } = useMemo(() => {
+    const uxNE = 0.5;
+    const uyNE = -Math.sqrt(3) / 2;
+    const vxNW = 0.5;
+    const vyNW = Math.sqrt(3) / 2;
+    const toPx = (q: number, r: number) => ({
+      x: cx0 + hexR * Math.sqrt(3) * (q + r / 2),
+      y: cy0 + hexR * 1.5 * r,
+    });
+    const makePoly = (cx: number, cy: number, rad: number) => {
+      const pts: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 180) * (60 * i - 30);
+        pts.push(
+          `${(cx + rad * Math.cos(a)).toFixed(1)},${(
+            cy +
+            rad * Math.sin(a)
+          ).toFixed(1)}`
+        );
+      }
+      return pts.join(' ');
+    };
+
+    const hList: {
+      line: LineConstraint;
+      r: number;
+      tickX1: number;
+      tickX2: number;
+      cy: number;
+      beads: { tok: string; k: number; bx: number; by: number }[];
+    }[] = [];
+    const neList: {
+      line: LineConstraint;
+      s: number;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      beads: { tok: string; k: number; bx: number; by: number }[];
+    }[] = [];
+    const nwList: {
+      line: LineConstraint;
+      q: number;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      beads: { tok: string; k: number; bx: number; by: number }[];
+    }[] = [];
+
+    for (let i = 0; i < 2 * lim + 1; i++) {
+      const idxCoord = i - lim;
+      const lineH = linesByAxisCoord.get(`hex_r:${idxCoord}`);
+      if (lineH) {
+        const minQ = Math.max(-lim, -lim - idxCoord);
+        const cStart = toPx(minQ, idxCoord);
+        const rawBeads = tokensToBeadList(lineH);
+        hList.push({
+          line: lineH,
+          r: idxCoord,
+          tickX1: cStart.x - hexR * 0.9,
+          tickX2: cStart.x - hexR * 1.18,
+          cy: cStart.y,
+          beads: rawBeads.map((tok, k) => ({
+            tok,
+            k,
+            bx: cStart.x - (hexR * 1.44 + (rawBeads.length - 1 - k) * beadStep),
+            by: cStart.y,
+          })),
+        });
+      }
+
+      const lineNE = linesByAxisCoord.get(`hex_s:${idxCoord}`);
+      if (lineNE) {
+        const minR = Math.max(-lim, -lim - idxCoord);
+        const startQ = -minR - idxCoord;
+        const cStart = toPx(startQ, minR);
+        const rawBeads = tokensToBeadList(lineNE);
+        neList.push({
+          line: lineNE,
+          s: idxCoord,
+          x1: cStart.x + uxNE * (hexR * 0.9),
+          y1: cStart.y + uyNE * (hexR * 0.9),
+          x2: cStart.x + uxNE * (hexR * 1.18),
+          y2: cStart.y + uyNE * (hexR * 1.18),
+          beads: rawBeads.map((tok, k) => {
+            const dist = hexR * 1.46 + (rawBeads.length - 1 - k) * beadStep;
+            return {
+              tok,
+              k,
+              bx: cStart.x + uxNE * dist,
+              by: cStart.y + uyNE * dist,
+            };
+          }),
+        });
+      }
+
+      const lineNW = linesByAxisCoord.get(`hex_q:${idxCoord}`);
+      if (lineNW) {
+        const maxR = Math.min(lim, lim - idxCoord);
+        const cEnd = toPx(idxCoord, maxR);
+        const rawBeads = tokensToBeadList(lineNW);
+        nwList.push({
+          line: lineNW,
+          q: idxCoord,
+          x1: cEnd.x + vxNW * (hexR * 0.9),
+          y1: cEnd.y + vyNW * (hexR * 0.9),
+          x2: cEnd.x + vxNW * (hexR * 1.18),
+          y2: cEnd.y + vyNW * (hexR * 1.18),
+          beads: rawBeads.map((tok, k) => {
+            const dist = hexR * 1.46 + k * beadStep;
+            return {
+              tok,
+              k,
+              bx: cEnd.x + vxNW * dist,
+              by: cEnd.y + vyNW * dist,
+            };
+          }),
+        });
+      }
+    }
+
+    const dCross = hexR * 0.28;
+    const cellGeoms = graph.coords.map((c) => {
+      const p = toPx(c.q!, c.r);
+      return {
+        index: c.index,
+        r: c.r,
+        q: c.q!,
+        s: c.s!,
+        outerPts: makePoly(p.x, p.y, hexR - 0.6),
+        beamPts: makePoly(p.x, p.y, hexR - 1.2),
+        hintPts: makePoly(p.x, p.y, hexR - 5),
+        crossPath: `M${(p.x - dCross).toFixed(1)},${(p.y - dCross).toFixed(
+          1
+        )} L${(p.x + dCross).toFixed(1)},${(p.y + dCross).toFixed(1)} M${(
+          p.x + dCross
+        ).toFixed(1)},${(p.y - dCross).toFixed(1)} L${(p.x - dCross).toFixed(
+          1
+        )},${(p.y + dCross).toFixed(1)}`,
+      };
+    });
+
+    return {
+      hClueLayouts: hList,
+      neClueLayouts: neList,
+      nwClueLayouts: nwList,
+      hexCellGeoms: cellGeoms,
+    };
+  }, [lim, linesByAxisCoord, hexR, beadStep, cx0, cy0, graph]);
 
   return (
     <div
@@ -224,13 +349,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
 
       <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`}>
         {/* 1. Axis H Clues (Left 2 Perimeter Sides, exact colinear vector (-1, 0)) */}
-        {Array.from({ length: 2 * lim + 1 }, (_, i) => {
-          const r = i - lim;
-          const line = linesByAxisCoord.get(`hex_r:${r}`);
-          if (!line) return null;
-          const minQ = Math.max(-lim, -lim - r);
-          const cStart = hexToPixel(minQ, r);
-          const beads = tokensToBeadList(line);
+        {hClueLayouts.map(({ line, r, tickX1, tickX2, cy, beads }) => {
           const isFocus = focusCoord.r === r;
           const isHint = hintFocusLines.has(line.id);
           const isPlay = assistProfile === 'cozy' && playableSet.has(line.id);
@@ -245,25 +364,19 @@ export const HexBoard: React.FC<HexBoardProps> = ({
             ? 'var(--cage-0)'
             : 'var(--ink-primary)';
 
-          const tickX1 = cStart.x - hexR * 0.9;
-          const tickX2 = cStart.x - hexR * 1.18;
-
           return (
             <g key={line.id} opacity={lineAutoSat ? 0.36 : 1}>
               <line
                 x1={tickX1}
-                y1={cStart.y}
+                y1={cy}
                 x2={tickX2}
-                y2={cStart.y}
+                y2={cy}
                 stroke={isFocus || isPlay || isHint ? color : 'var(--cage-0)'}
                 strokeWidth={isFocus || isPlay || isHint ? 2.2 : 1.3}
                 strokeOpacity={isFocus || isPlay || isHint ? 0.95 : 0.45}
                 strokeLinecap="round"
               />
-              {beads.map((tok, k) => {
-                const dist = hexR * 1.44 + (beads.length - 1 - k) * beadStep;
-                const bx = cStart.x - dist;
-                const by = cStart.y;
+              {beads.map(({ tok, k, bx, by }) => {
                 const isStruck =
                   manualStrikes.has(`${line.id}:${k}`) ||
                   manualStrikes.has(line.id);
@@ -305,14 +418,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
         })}
 
         {/* 2. Axis NE->SW Clues (Top-Right 2 Perimeter Sides, exact colinear vector (+0.5, -sqrt(3)/2)) */}
-        {Array.from({ length: 2 * lim + 1 }, (_, i) => {
-          const s = i - lim;
-          const line = linesByAxisCoord.get(`hex_s:${s}`);
-          if (!line) return null;
-          const minR = Math.max(-lim, -lim - s);
-          const startQ = -minR - s;
-          const cStart = hexToPixel(startQ, minR);
-          const beads = tokensToBeadList(line);
+        {neClueLayouts.map(({ line, s, x1, y1, x2, y2, beads }) => {
           const isFocus = focusCoord.s === s;
           const isHint = hintFocusLines.has(line.id);
           const isPlay = assistProfile === 'cozy' && playableSet.has(line.id);
@@ -330,19 +436,16 @@ export const HexBoard: React.FC<HexBoardProps> = ({
           return (
             <g key={line.id} opacity={lineAutoSat ? 0.36 : 1}>
               <line
-                x1={cStart.x + uxNE * (hexR * 0.9)}
-                y1={cStart.y + uyNE * (hexR * 0.9)}
-                x2={cStart.x + uxNE * (hexR * 1.18)}
-                y2={cStart.y + uyNE * (hexR * 1.18)}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
                 stroke={isFocus || isPlay || isHint ? color : 'var(--cage-1)'}
                 strokeWidth={isFocus || isPlay || isHint ? 2.2 : 1.3}
                 strokeOpacity={isFocus || isPlay || isHint ? 0.95 : 0.45}
                 strokeLinecap="round"
               />
-              {beads.map((tok, k) => {
-                const dist = hexR * 1.46 + (beads.length - 1 - k) * beadStep;
-                const bx = cStart.x + uxNE * dist;
-                const by = cStart.y + uyNE * dist;
+              {beads.map(({ tok, k, bx, by }) => {
                 const isStruck =
                   manualStrikes.has(`${line.id}:${k}`) ||
                   manualStrikes.has(line.id);
@@ -384,13 +487,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
         })}
 
         {/* 3. Axis NW->SE Clues (Bottom-Right 2 Perimeter Sides, exact colinear vector (+0.5, +sqrt(3)/2)) */}
-        {Array.from({ length: 2 * lim + 1 }, (_, i) => {
-          const q = i - lim;
-          const line = linesByAxisCoord.get(`hex_q:${q}`);
-          if (!line) return null;
-          const maxR = Math.min(lim, lim - q);
-          const cEnd = hexToPixel(q, maxR);
-          const beads = tokensToBeadList(line);
+        {nwClueLayouts.map(({ line, q, x1, y1, x2, y2, beads }) => {
           const isFocus = focusCoord.q === q;
           const isHint = hintFocusLines.has(line.id);
           const isPlay = assistProfile === 'cozy' && playableSet.has(line.id);
@@ -408,19 +505,16 @@ export const HexBoard: React.FC<HexBoardProps> = ({
           return (
             <g key={line.id} opacity={lineAutoSat ? 0.36 : 1}>
               <line
-                x1={cEnd.x + vxNW * (hexR * 0.9)}
-                y1={cEnd.y + vyNW * (hexR * 0.9)}
-                x2={cEnd.x + vxNW * (hexR * 1.18)}
-                y2={cEnd.y + vyNW * (hexR * 1.18)}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
                 stroke={isFocus || isPlay || isHint ? color : 'var(--cage-2)'}
                 strokeWidth={isFocus || isPlay || isHint ? 2.2 : 1.3}
                 strokeOpacity={isFocus || isPlay || isHint ? 0.95 : 0.45}
                 strokeLinecap="round"
               />
-              {beads.map((tok, k) => {
-                const dist = hexR * 1.46 + k * beadStep;
-                const bx = cEnd.x + vxNW * dist;
-                const by = cEnd.y + vyNW * dist;
+              {beads.map(({ tok, k, bx, by }) => {
                 const isStruck =
                   manualStrikes.has(`${line.id}:${k}`) ||
                   manualStrikes.has(line.id);
@@ -462,8 +556,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
         })}
 
         {/* Hex Cells */}
-        {graph.coords.map((c) => {
-          const p = hexToPixel(c.q!, c.r);
+        {hexCellGeoms.map((c) => {
           const val = (cells[c.index] ?? 0) as CellVal;
           const sameR = focusCoord.r === c.r;
           const sameS = focusCoord.s === c.s;
@@ -487,7 +580,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
               onPointerEnter={() => moveHexStroke(c.index)}
             >
               <polygon
-                points={polyPoints(p.x, p.y, hexR - 0.6)}
+                points={c.outerPts}
                 fill={
                   val === 1
                     ? isTrial
@@ -504,18 +597,14 @@ export const HexBoard: React.FC<HexBoardProps> = ({
               />
               {beamColor && val !== 1 && (
                 <polygon
-                  points={polyPoints(p.x, p.y, hexR - 1.2)}
+                  points={c.beamPts}
                   fill={beamColor}
                   fillOpacity={0.16}
                 />
               )}
               {val === 2 && (
                 <path
-                  d={`M${p.x - hexR * 0.28},${p.y - hexR * 0.28} L${
-                    p.x + hexR * 0.28
-                  },${p.y + hexR * 0.28} M${p.x + hexR * 0.28},${
-                    p.y - hexR * 0.28
-                  } L${p.x - hexR * 0.28},${p.y + hexR * 0.28}`}
+                  d={c.crossPath}
                   stroke={
                     isTrial ? 'var(--accent-primary)' : 'var(--ink-muted)'
                   }
@@ -526,7 +615,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
               {hintPrev && val === 0 && (
                 <g className="pointer-events-none">
                   <polygon
-                    points={polyPoints(p.x, p.y, hexR - 5)}
+                    points={c.hintPts}
                     fill={hintPrev === 1 ? 'var(--accent-amber)' : 'transparent'}
                     fillOpacity={0.38}
                     stroke="var(--accent-amber)"
@@ -535,11 +624,7 @@ export const HexBoard: React.FC<HexBoardProps> = ({
                   />
                   {hintPrev === 2 && (
                     <path
-                      d={`M${p.x - hexR * 0.28},${p.y - hexR * 0.28} L${
-                        p.x + hexR * 0.28
-                      },${p.y + hexR * 0.28} M${p.x + hexR * 0.28},${
-                        p.y - hexR * 0.28
-                      } L${p.x - hexR * 0.28},${p.y + hexR * 0.28}`}
+                      d={c.crossPath}
                       stroke="var(--accent-amber)"
                       strokeWidth={2.2}
                       strokeLinecap="round"
@@ -554,3 +639,5 @@ export const HexBoard: React.FC<HexBoardProps> = ({
     </div>
   );
 };
+
+export const HexBoard = React.memo(HexBoardInner);

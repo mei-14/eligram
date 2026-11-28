@@ -202,6 +202,7 @@ export interface EligramSaveState {
   giftMode: boolean;
   seenTutorials?: string[];
   torusV2ResetDone?: boolean;
+  customDifficultyCalibrated?: boolean;
   bookmarkedCommunityIds?: string[];
   progressByLevel: Record<string, LevelProgress>;
   customLevels: EligramLevel[];

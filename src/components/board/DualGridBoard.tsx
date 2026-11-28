@@ -6,7 +6,6 @@ import {
   EligramLevel,
   LineConstraint,
 } from '../../types/eligram';
-import { formatLineClue } from '../../engine/topology';
 import { Layers, Columns2, ArrowLeftRight } from 'lucide-react';
 
 interface DualGridBoardProps {
@@ -23,7 +22,7 @@ interface DualGridBoardProps {
   onToggleClueStrike: (lineId: string) => void;
 }
 
-export const DualGridBoard: React.FC<DualGridBoardProps> = ({
+const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   level,
   cells,
   assistProfile,
@@ -100,7 +99,7 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
   };
 
   const moveDrag = (grid: 'A' | 'B', r: number, c: number) => {
-    setHoverRC({ r, c });
+    setHoverRC((prev) => (prev && prev.r === r && prev.c === c ? prev : { r, c }));
     const st = dragRef.current;
     if (!st || !st.active || st.grid !== grid) return;
     let er = r,
@@ -139,22 +138,80 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
     return Math.max(72, maxColItems * 14 + 28);
   }, [level.lines]);
 
-  const renderSingleSubGrid = (
-    grid: 'A' | 'B',
-    showGhostPartner: boolean
-  ) => {
-    const offset = grid === 'A' ? 0 : N;
-    const partnerOffset = grid === 'A' ? N : 0;
-    const rowAxis = grid === 'A' ? 'dual_row_a' : 'dual_row_b';
-    const colAxis = grid === 'A' ? 'dual_col_a' : 'dual_col_b';
+  const hasSharedRowSpine = useMemo(
+    () => level.lines.some((l) => l.axis === 'dual_shared_row'),
+    [level.lines]
+  );
 
-    const hasOwnRowClues = level.lines.some((l) => l.axis === rowAxis);
-    let maxRowWidthPx = 36;
-    level.lines.forEach((l) => {
-      if (l.axis === rowAxis) {
+  const subGridLayouts = useMemo(() => {
+    const buildFor = (grid: 'A' | 'B') => {
+      const rowAxis = grid === 'A' ? 'dual_row_a' : 'dual_row_b';
+      const colAxis = grid === 'A' ? 'dual_col_a' : 'dual_col_b';
+      const hasOwnRowClues = level.lines.some((l) => l.axis === rowAxis);
+      let maxRowWidthPx = 36;
+      level.lines.forEach((l) => {
+        if (l.axis === rowAxis) {
+          const items =
+            l.tokens && l.tokens.length > 0
+              ? l.tokens.map((t) =>
+                  t.type === 'exact'
+                    ? String(t.length)
+                    : t.type === 'mystery_one'
+                    ? '?'
+                    : '*'
+                )
+              : ['0'];
+          let w = 0;
+          items.forEach((tok) => {
+            w += Math.max(15, tok.length * 8 + 6) + 3;
+          });
+          maxRowWidthPx = Math.max(maxRowWidthPx, w);
+        }
+      });
+
+      const leftGutter = hasOwnRowClues ? Math.max(82, maxRowWidthPx + 32) : 16;
+      const topGutter = sharedTopGutter;
+      const gw = leftGutter + W * S + 10;
+      const gh = topGutter + H * S + 10;
+
+      const rowLayouts: {
+        r: number;
+        line: LineConstraint;
+        slots: { tok: string; ti: number; x: number; w: number }[];
+      }[] = [];
+      if (hasOwnRowClues) {
+        for (let r = 0; r < H; r++) {
+          const line = lineMap.get(`${rowAxis}:${r}`);
+          if (!line) continue;
+          const items =
+            line.tokens && line.tokens.length > 0
+              ? line.tokens.map((t) =>
+                  t.type === 'exact'
+                    ? String(t.length)
+                    : t.type === 'mystery_one'
+                    ? '?'
+                    : '*'
+                )
+              : ['0'];
+          const slots: { tok: string; ti: number; x: number; w: number }[] = [];
+          let cursorRight = leftGutter - 8;
+          for (let ti = items.length - 1; ti >= 0; ti--) {
+            const tok = items[ti];
+            const w = Math.max(15, tok.length * 8 + 6);
+            slots.unshift({ tok, ti, x: cursorRight - w, w });
+            cursorRight -= w + 3;
+          }
+          rowLayouts.push({ r, line, slots });
+        }
+      }
+
+      const colLayouts: { c: number; line: LineConstraint; items: string[] }[] = [];
+      for (let c = 0; c < W; c++) {
+        const line = lineMap.get(`${colAxis}:${c}`);
+        if (!line) continue;
         const items =
-          l.tokens && l.tokens.length > 0
-            ? l.tokens.map((t) =>
+          line.tokens && line.tokens.length > 0
+            ? line.tokens.map((t) =>
                 t.type === 'exact'
                   ? String(t.length)
                   : t.type === 'mystery_one'
@@ -162,18 +219,22 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
                   : '*'
               )
             : ['0'];
-        let w = 0;
-        items.forEach((tok) => {
-          w += Math.max(15, tok.length * 8 + 6) + 3;
-        });
-        maxRowWidthPx = Math.max(maxRowWidthPx, w);
+        colLayouts.push({ c, line, items });
       }
-    });
 
-    const leftGutter = hasOwnRowClues ? Math.max(82, maxRowWidthPx + 32) : 16;
-    const topGutter = sharedTopGutter;
-    const gw = leftGutter + W * S + 10;
-    const gh = topGutter + H * S + 10;
+      return { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts };
+    };
+    return { A: buildFor('A'), B: buildFor('B') };
+  }, [level.lines, lineMap, W, H, S, sharedTopGutter]);
+
+  const renderSingleSubGrid = (
+    grid: 'A' | 'B',
+    showGhostPartner: boolean
+  ) => {
+    const offset = grid === 'A' ? 0 : N;
+    const partnerOffset = grid === 'A' ? N : 0;
+    const { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts } =
+      subGridLayouts[grid];
 
     return (
       <div className="flex flex-col items-center">
@@ -190,128 +251,95 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
         </div>
         <svg width={gw} height={gh} viewBox={`0 0 ${gw} ${gh}`}>
           {/* Row clues if present (each token individually clickable!) */}
-          {hasOwnRowClues &&
-            Array.from({ length: H }, (_, r) => {
-              const line = lineMap.get(`${rowAxis}:${r}`);
-              if (!line) return null;
-              const y = topGutter + r * S;
-              const isPlay =
-                assistProfile === 'cozy' && playableSet.has(line.id);
-              const isHint = hintFocusLines.has(line.id);
-              const lineAutoSat =
-                assistProfile !== 'pure' && satisfiedSet.has(line.id);
-              const items =
-                line.tokens && line.tokens.length > 0
-                  ? line.tokens.map((t) =>
-                      t.type === 'exact'
-                        ? String(t.length)
-                        : t.type === 'mystery_one'
-                        ? '?'
-                        : '*'
-                    )
-                  : ['0'];
-              const slots: { tok: string; ti: number; x: number; w: number }[] = [];
-              let cursorRight = leftGutter - 8;
-              for (let ti = items.length - 1; ti >= 0; ti--) {
-                const tok = items[ti];
-                const w = Math.max(15, tok.length * 8 + 6);
-                slots.unshift({ tok, ti, x: cursorRight - w, w });
-                cursorRight -= w + 3;
-              }
+          {rowLayouts.map(({ r, line, slots }) => {
+            const y = topGutter + r * S;
+            const isPlay =
+              assistProfile === 'cozy' && playableSet.has(line.id);
+            const isHint = hintFocusLines.has(line.id);
+            const lineAutoSat =
+              assistProfile !== 'pure' && satisfiedSet.has(line.id);
 
-              return (
-                <g key={line.id}>
-                  <rect
-                    x={4}
-                    y={y + 1}
-                    width={leftGutter - 8}
-                    height={S - 2}
-                    rx={5}
-                    fill={
-                      isHint
-                        ? 'var(--accent-amber)'
-                        : isPlay
-                        ? 'var(--accent-glow)'
-                        : hoverRC?.r === r
-                        ? 'var(--accent-primary)'
-                        : 'transparent'
-                    }
-                    fillOpacity={isHint ? 0.22 : isPlay ? 0.15 : hoverRC?.r === r ? 0.1 : 0}
+            return (
+              <g key={line.id}>
+                <rect
+                  x={4}
+                  y={y + 1}
+                  width={leftGutter - 8}
+                  height={S - 2}
+                  rx={5}
+                  fill={
+                    isHint
+                      ? 'var(--accent-amber)'
+                      : isPlay
+                      ? 'var(--accent-glow)'
+                      : hoverRC?.r === r
+                      ? 'var(--accent-primary)'
+                      : 'transparent'
+                  }
+                  fillOpacity={isHint ? 0.22 : isPlay ? 0.15 : hoverRC?.r === r ? 0.1 : 0}
+                />
+                {isPlay && (
+                  <circle
+                    cx={11}
+                    cy={y + S / 2}
+                    r={2.8}
+                    fill="var(--accent-glow)"
                   />
-                  {isPlay && (
-                    <circle
-                      cx={11}
-                      cy={y + S / 2}
-                      r={2.8}
-                      fill="var(--accent-glow)"
-                    />
-                  )}
-                  {slots.map(({ tok, ti, x: sx, w: sw }) => {
-                    const isStruck =
-                      manualStrikes.has(`${line.id}:${ti}`) ||
-                      manualStrikes.has(line.id);
-                    const dimmed = lineAutoSat || isStruck;
-                    return (
-                      <g
-                        key={ti}
-                        className="cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleClueStrike(`${line.id}:${ti}`);
-                        }}
+                )}
+                {slots.map(({ tok, ti, x: sx, w: sw }) => {
+                  const isStruck =
+                    manualStrikes.has(`${line.id}:${ti}`) ||
+                    manualStrikes.has(line.id);
+                  const dimmed = lineAutoSat || isStruck;
+                  return (
+                    <g
+                      key={ti}
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleClueStrike(`${line.id}:${ti}`);
+                      }}
+                    >
+                      <rect
+                        x={sx}
+                        y={y + 1}
+                        width={sw}
+                        height={S - 2}
+                        fill="transparent"
+                      />
+                      <text
+                        x={sx + sw / 2}
+                        y={y + S / 2 + 4}
+                        textAnchor="middle"
+                        fontSize={12}
+                        fontFamily="JetBrains Mono, monospace"
+                        fontWeight={isPlay || hoverRC?.r === r || isHint ? 700 : 500}
+                        fill={
+                          isHint
+                            ? 'var(--accent-amber)'
+                            : isPlay
+                            ? 'var(--accent-glow)'
+                            : 'var(--ink-primary)'
+                        }
+                        opacity={dimmed ? 0.38 : 1}
+                        textDecoration={isStruck ? 'line-through' : 'none'}
                       >
-                        <rect
-                          x={sx}
-                          y={y + 1}
-                          width={sw}
-                          height={S - 2}
-                          fill="transparent"
-                        />
-                        <text
-                          x={sx + sw / 2}
-                          y={y + S / 2 + 4}
-                          textAnchor="middle"
-                          fontSize={12}
-                          fontFamily="JetBrains Mono, monospace"
-                          fontWeight={isPlay || hoverRC?.r === r || isHint ? 700 : 500}
-                          fill={
-                            isHint
-                              ? 'var(--accent-amber)'
-                              : isPlay
-                              ? 'var(--accent-glow)'
-                              : 'var(--ink-primary)'
-                          }
-                          opacity={dimmed ? 0.38 : 1}
-                          textDecoration={isStruck ? 'line-through' : 'none'}
-                        >
-                          {tok}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </g>
-              );
-            })}
+                        {tok}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
 
           {/* Column clues (each token individually clickable!) */}
-          {Array.from({ length: W }, (_, c) => {
-            const line = lineMap.get(`${colAxis}:${c}`);
-            if (!line) return null;
+          {colLayouts.map(({ c, line, items }) => {
             const x = leftGutter + c * S;
             const isPlay = assistProfile === 'cozy' && playableSet.has(line.id);
             const isHint = hintFocusLines.has(line.id);
             const lineAutoSat =
               assistProfile !== 'pure' && satisfiedSet.has(line.id);
-            const items =
-              line.tokens && line.tokens.length > 0
-                ? line.tokens.map((t) =>
-                    t.type === 'exact'
-                      ? String(t.length)
-                      : t.type === 'mystery_one'
-                      ? '?'
-                      : '*'
-                  )
-                : ['0'];
             return (
               <g key={line.id}>
                 <rect
@@ -580,7 +608,7 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
           {renderSingleSubGrid('A', false)}
 
           {/* Central Shared Row Sum Spine (if present) */}
-          {level.lines.some((l) => l.axis === 'dual_shared_row') && (
+          {hasSharedRowSpine && (
             <div
               className="flex flex-col items-center"
               style={{ paddingTop: sharedTopGutter + 4 }}
@@ -622,7 +650,7 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
       ) : (
         <div className="flex items-start gap-3">
           {renderSingleSubGrid(activeGrid, true)}
-          {level.lines.some((l) => l.axis === 'dual_shared_row') && (
+          {hasSharedRowSpine && (
             <div
               className="flex flex-col items-center"
               style={{ paddingTop: sharedTopGutter + 4 }}
@@ -656,3 +684,5 @@ export const DualGridBoard: React.FC<DualGridBoardProps> = ({
     </div>
   );
 };
+
+export const DualGridBoard = React.memo(DualGridBoardInner);

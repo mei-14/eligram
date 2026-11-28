@@ -213,24 +213,29 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     [gridSize, wrapTorus]
   );
 
+  const topologyGraph = useMemo(() => buildTopologyGraph(topology), [topology]);
+
+  const cageCellSet = useMemo(
+    () => new Set(rescueCages.flatMap((cg) => cg.cells)),
+    [rescueCages]
+  );
+
   // Detect direct 2x2 solid blocks inside the artwork itself when forbid2x2 is checked
   const artwork2x2ViolationCells = useMemo(() => {
     const bad = new Set<number>();
     if (!forbid2x2) return bad;
-    const graph = buildTopologyGraph(topology);
-    for (const quad of graph.quads2x2) {
+    for (const quad of topologyGraph.quads2x2) {
       if (quad.every((idx) => maskBits[idx] === 1)) {
         quad.forEach((idx) => bad.add(idx));
       }
     }
     return bad;
-  }, [forbid2x2, topology, maskBits]);
+  }, [forbid2x2, topologyGraph, maskBits]);
 
   const handleAutoCarve2x2Pools = () => {
-    const graph = buildTopologyGraph(topology);
     const nextMask = [...maskBits];
     const nextColor = [...colorGrid];
-    for (const quad of graph.quads2x2) {
+    for (const quad of topologyGraph.quads2x2) {
       if (quad.every((idx) => nextMask[idx] === 1)) {
         // Carve bottom-right cell of the 2x2 pool to break the solid block minimally
         const carveIdx = quad[3];
@@ -431,11 +436,14 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
       return;
     }
     let cancelled = false;
-    requestSolveLevel(draftLevel).then((rep) => {
-      if (!cancelled) setSolverReport(rep);
-    });
+    const timer = setTimeout(() => {
+      requestSolveLevel(draftLevel).then((rep) => {
+        if (!cancelled) setSolverReport(rep);
+      });
+    }, 120);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [maskBits, topology, rescueCages, forbid2x2, artwork2x2ViolationCells.size]);
 
@@ -476,6 +484,10 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     return selectedColorIdx > 0 ? selectedColorIdx : 1;
   };
 
+  const clearCagesIfAny = () => {
+    setRescueCages((prev) => (prev.length === 0 ? prev : []));
+  };
+
   const handleCellDown = (idx: number, e: React.PointerEvent) => {
     e.preventDefault();
     // Right-click always erases/unpaints in both modes!
@@ -491,7 +503,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         cp[idx] = 0;
         return cp;
       });
-      setRescueCages([]);
+      clearCagesIfAny();
       return;
     }
 
@@ -508,7 +520,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         cp[idx] = nextVal === 1 ? resolveFillColorForCell(idx) : 0;
         return cp;
       });
-      setRescueCages([]);
+      clearCagesIfAny();
     } else {
       // Reveal Paint: clicking a square that ALREADY has selectedColorIdx toggles it OFF (unpaints it)!
       const isSameActiveColor =
@@ -529,7 +541,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         cp[idx] = wantBit;
         return cp;
       });
-      setRescueCages([]);
+      clearCagesIfAny();
     }
   };
 
@@ -550,7 +562,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         cp[idx] = nextCol;
         return cp;
       });
-      setRescueCages([]);
+      clearCagesIfAny();
     } else {
       setColorGrid((prev) => {
         if (prev[idx] === st.paintVal) return prev;
@@ -565,7 +577,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         cp[idx] = wantBit;
         return cp;
       });
-      setRescueCages([]);
+      clearCagesIfAny();
     }
   };
 
@@ -973,7 +985,7 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                 const isFilled = maskBits[idx] === 1;
                 const isAmb = ambiguousIndices.has(idx);
                 const is2x2Bad = artwork2x2ViolationCells.has(idx);
-                const inCage = rescueCages.some((cg) => cg.cells.includes(idx));
+                const inCage = cageCellSet.has(idx);
                 const revColor =
                   isFilled
                     ? palette[colorGrid[idx] > 0 ? colorGrid[idx] : 1] || '#1C1917'

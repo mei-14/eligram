@@ -8,7 +8,6 @@ import {
   LineConstraint,
   WhatIfLayer,
 } from '../../types/eligram';
-import { formatLineClue } from '../../engine/topology';
 
 interface SquareTorusBoardProps {
   level: EligramLevel;
@@ -62,7 +61,7 @@ function getLineClueItems(line: LineConstraint): {
   return { cyclic: !!line.cyclic, items };
 }
 
-export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
+const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   level,
   cells,
   assistProfile,
@@ -198,7 +197,9 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
     e: { clientX: number; clientY: number; shiftKey?: boolean }
   ) => {
     const { r, c } = visualToReal(vr, vc);
-    setHoverRC({ vr, vc, r, c });
+    setHoverRC((prev) =>
+      prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
+    );
 
     const st = dragRef.current;
     if (!st || !st.active) return;
@@ -310,6 +311,87 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
     return m;
   }, [W, H, panOffset.r, panOffset.c]);
 
+  const rowClueLayouts = useMemo(() => {
+    const res: {
+      vr: number;
+      r: number;
+      line: LineConstraint;
+      cyclic: boolean;
+      prefixX: number;
+      slots: { tok: string; ti: number; x: number; w: number }[];
+    }[] = [];
+    for (let vr = 0; vr < H; vr++) {
+      const r = (((vr + panOffset.r) % H) + H) % H;
+      const line = rowLinesByR.get(r);
+      if (!line) continue;
+      const { cyclic, items } = getLineClueItems(line);
+      const slots: { tok: string; ti: number; x: number; w: number }[] = [];
+      let cursorRight = leftGutter - 10;
+      for (let ti = items.length - 1; ti >= 0; ti--) {
+        const tok = items[ti];
+        const w = Math.max(15, tok.length * 8 + 6);
+        slots.unshift({ tok, ti, x: cursorRight - w, w });
+        cursorRight -= w + 3;
+      }
+      res.push({ vr, r, line, cyclic, prefixX: cursorRight - 4, slots });
+    }
+    return res;
+  }, [H, panOffset.r, rowLinesByR, leftGutter]);
+
+  const colClueLayouts = useMemo(() => {
+    const res: {
+      vc: number;
+      c: number;
+      line: LineConstraint;
+      cyclic: boolean;
+      items: string[];
+      totalRows: number;
+    }[] = [];
+    for (let vc = 0; vc < W; vc++) {
+      const c = (((vc + panOffset.c) % W) + W) % W;
+      const line = colLinesByC.get(c);
+      if (!line) continue;
+      const { cyclic, items } = getLineClueItems(line);
+      res.push({
+        vc,
+        c,
+        line,
+        cyclic,
+        items,
+        totalRows: items.length + (cyclic ? 1 : 0),
+      });
+    }
+    return res;
+  }, [W, panOffset.c, colLinesByC]);
+
+  const cageLayouts = useMemo(() => {
+    return level.cages
+      .map((cage) => {
+        const visCoords = cage.cells
+          .map((idx) => realToVisMap.get(idx))
+          .filter((v): v is { vr: number; vc: number } => !!v);
+        if (visCoords.length === 0) return null;
+        const vSet = new Set(visCoords.map((v) => `${v.vr},${v.vc}`));
+        const sortedVis = [...visCoords].sort((a, b) =>
+          a.vr !== b.vr ? a.vr - b.vr : a.vc - b.vc
+        );
+        const anchor = sortedVis[0];
+        const ax = gridOriginX + anchor.vc * S;
+        const ay = gridOriginY + anchor.vr * S;
+        const cellEdges = visCoords.map(({ vr, vc }) => ({
+          key: `${vr}_${vc}`,
+          cx: gridOriginX + vc * S,
+          cy: gridOriginY + vr * S,
+          top: !vSet.has(`${vr - 1},${vc}`),
+          bottom: !vSet.has(`${vr + 1},${vc}`),
+          left: !vSet.has(`${vr},${vc - 1}`),
+          right: !vSet.has(`${vr},${vc + 1}`),
+        }));
+        return { cage, ax, ay, cellEdges };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [level.cages, realToVisMap, gridOriginX, gridOriginY, S]);
+
   return (
     <div
       className="relative inline-block select-none touch-none"
@@ -339,10 +421,7 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
         className="overflow-visible"
       >
         {/* Row Clues (each token individually clickable to cross out!) */}
-        {Array.from({ length: H }, (_, vr) => {
-          const r = (((vr + panOffset.r) % H) + H) % H;
-          const line = rowLinesByR.get(r);
-          if (!line) return null;
+        {rowClueLayouts.map(({ vr, r, line, cyclic, prefixX, slots }) => {
           const y = gridOriginY + vr * S;
           const isHover = hoverRC?.r === r;
           const isPlayable =
@@ -350,18 +429,6 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
-
-          const { cyclic, items } = getLineClueItems(line);
-          // Layout tokens right-to-left ending at leftGutter - 10
-          const slots: { tok: string; ti: number; x: number; w: number }[] = [];
-          let cursorRight = leftGutter - 10;
-          for (let ti = items.length - 1; ti >= 0; ti--) {
-            const tok = items[ti];
-            const w = Math.max(15, tok.length * 8 + 6);
-            slots.unshift({ tok, ti, x: cursorRight - w, w });
-            cursorRight -= w + 3;
-          }
-          const prefixX = cursorRight - 4;
 
           return (
             <g key={line.id}>
@@ -461,10 +528,7 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
         })}
 
         {/* Column Clues (each token individually clickable to cross out!) */}
-        {Array.from({ length: W }, (_, vc) => {
-          const c = (((vc + panOffset.c) % W) + W) % W;
-          const line = colLinesByC.get(c);
-          if (!line) return null;
+        {colClueLayouts.map(({ vc, c, line, cyclic, items, totalRows }) => {
           const x = gridOriginX + vc * S;
           const isHover = hoverRC?.c === c;
           const isPlayable =
@@ -472,9 +536,6 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
-
-          const { cyclic, items } = getLineClueItems(line);
-          const totalRows = items.length + (cyclic ? 1 : 0);
 
           return (
             <g key={line.id}>
@@ -700,12 +761,7 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
         })}
 
         {/* Killer Cages Overlay */}
-        {level.cages.map((cage) => {
-          const visCoords = cage.cells
-            .map((idx) => realToVisMap.get(idx))
-            .filter((v): v is { vr: number; vc: number } => !!v);
-          if (visCoords.length === 0) return null;
-          const vSet = new Set(visCoords.map((v) => `${v.vr},${v.vc}`));
+        {cageLayouts.map(({ cage, ax, ay, cellEdges }) => {
           let curFilled = 0;
           let hasEmpty = false;
           for (const idx of cage.cells) {
@@ -727,14 +783,6 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
             ? 'var(--accent-amber)'
             : CAGE_COLORS[cage.colorIndex];
 
-          // Top-leftmost visual cell for the sum pill
-          const sortedVis = [...visCoords].sort((a, b) =>
-            a.vr !== b.vr ? a.vr - b.vr : a.vc - b.vc
-          );
-          const anchor = sortedVis[0];
-          const ax = gridOriginX + anchor.vc * S;
-          const ay = gridOriginY + anchor.vr * S;
-
           let badgeLabel = '';
           if (cage.operator === 'eq') {
             badgeLabel =
@@ -750,60 +798,57 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
           }
 
           const inset = 2.5;
+          const edgeWidth = isHint || isPlayable ? 2.2 : 1.7;
           return (
             <g key={cage.id}>
-              {visCoords.map(({ vr, vc }) => {
-                const cx = gridOriginX + vc * S;
-                const cy = gridOriginY + vr * S;
-                return (
-                  <g key={`${vr}_${vc}`} className="pointer-events-none">
-                    {!vSet.has(`${vr - 1},${vc}`) && (
-                      <line
-                        x1={cx + inset}
-                        y1={cy + inset}
-                        x2={cx + S - inset}
-                        y2={cy + inset}
-                        stroke={strokeColor}
-                        strokeWidth={isHint || isPlayable ? 2.2 : 1.7}
-                        strokeDasharray="3.5,2.2"
-                      />
-                    )}
-                    {!vSet.has(`${vr + 1},${vc}`) && (
-                      <line
-                        x1={cx + inset}
-                        y1={cy + S - inset}
-                        x2={cx + S - inset}
-                        y2={cy + S - inset}
-                        stroke={strokeColor}
-                        strokeWidth={isHint || isPlayable ? 2.2 : 1.7}
-                        strokeDasharray="3.5,2.2"
-                      />
-                    )}
-                    {!vSet.has(`${vr},${vc - 1}`) && (
-                      <line
-                        x1={cx + inset}
-                        y1={cy + inset}
-                        x2={cx + inset}
-                        y2={cy + S - inset}
-                        stroke={strokeColor}
-                        strokeWidth={isHint || isPlayable ? 2.2 : 1.7}
-                        strokeDasharray="3.5,2.2"
-                      />
-                    )}
-                    {!vSet.has(`${vr},${vc + 1}`) && (
-                      <line
-                        x1={cx + S - inset}
-                        y1={cy + inset}
-                        x2={cx + S - inset}
-                        y2={cy + S - inset}
-                        stroke={strokeColor}
-                        strokeWidth={isHint || isPlayable ? 2.2 : 1.7}
-                        strokeDasharray="3.5,2.2"
-                      />
-                    )}
-                  </g>
-                );
-              })}
+              {cellEdges.map(({ key, cx, cy, top, bottom, left, right }) => (
+                <g key={key} className="pointer-events-none">
+                  {top && (
+                    <line
+                      x1={cx + inset}
+                      y1={cy + inset}
+                      x2={cx + S - inset}
+                      y2={cy + inset}
+                      stroke={strokeColor}
+                      strokeWidth={edgeWidth}
+                      strokeDasharray="3.5,2.2"
+                    />
+                  )}
+                  {bottom && (
+                    <line
+                      x1={cx + inset}
+                      y1={cy + S - inset}
+                      x2={cx + S - inset}
+                      y2={cy + S - inset}
+                      stroke={strokeColor}
+                      strokeWidth={edgeWidth}
+                      strokeDasharray="3.5,2.2"
+                    />
+                  )}
+                  {left && (
+                    <line
+                      x1={cx + inset}
+                      y1={cy + inset}
+                      x2={cx + inset}
+                      y2={cy + S - inset}
+                      stroke={strokeColor}
+                      strokeWidth={edgeWidth}
+                      strokeDasharray="3.5,2.2"
+                    />
+                  )}
+                  {right && (
+                    <line
+                      x1={cx + S - inset}
+                      y1={cy + inset}
+                      x2={cx + S - inset}
+                      y2={cy + S - inset}
+                      stroke={strokeColor}
+                      strokeWidth={edgeWidth}
+                      strokeDasharray="3.5,2.2"
+                    />
+                  )}
+                </g>
+              ))}
 
               {/* Cage Sum Pill (clicking when satisfied crosses remaining empty cells in cage!) */}
               <g
@@ -927,3 +972,5 @@ export const SquareTorusBoard: React.FC<SquareTorusBoardProps> = ({
     </div>
   );
 };
+
+export const SquareTorusBoard = React.memo(SquareTorusBoardInner);
