@@ -125,12 +125,25 @@ export const App: React.FC = () => {
       void loadPuzzleWorkspace();
       void loadCommunityVault();
       void loadCustomMemoryStudio();
+      void loadSaveSyncModal();
       import('./services/communityService')
         .then((m) => m.warmCommunityVaultCache())
         .catch(() => {});
     };
+    const onReconnect = () => {
+      import('./services/communityService')
+        .then((m) => {
+          void m.flushPendingCommunityClears().catch(() => {});
+          m.warmCommunityVaultCache();
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('online', onReconnect);
     const t = setTimeout(prefetch, 120);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('online', onReconnect);
+    };
   }, [loaded]);
 
   const latestSaveRef = React.useRef<EligramSaveState>(saveState);

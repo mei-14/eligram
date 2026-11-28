@@ -35,6 +35,14 @@ function getSupabase() {
 const CLIENT_FP_KEY = 'eligram_client_fp_v1';
 const PLAYER_NICK_KEY = 'eligram_player_nickname_v1';
 const CREATOR_NICK_KEY = 'eligram_creator_nickname_v1';
+const OFFLINE_VAULT_KEY = 'eligram_offline_vault_v1';
+const PENDING_CLEARS_KEY = 'eligram_pending_clears_v1';
+
+let offlineVaultFallbackActive = false;
+
+export function isUsingOfflineVaultFallback(): boolean {
+  return offlineVaultFallbackActive;
+}
 
 export function getClientFingerprint(): string {
   try {
@@ -193,6 +201,7 @@ export function getCachedThreadComments(
 
 export function warmCommunityVaultCache(): void {
   if (!supabaseInstance) return;
+  void flushPendingCommunityClears().catch(() => {});
   void fetchCommunityLevels({ sortBy: 'newest' }).catch(() => {});
 }
 
@@ -290,6 +299,75 @@ interface VaultSnapshotResponse {
   >;
 }
 
+function sortRecordsLocally(
+  records: CommunityLevelRecord[],
+  sortBy: CommunitySortBy
+): CommunityLevelRecord[] {
+  const copy = [...records];
+  if (sortBy === 'most_liked') {
+    return copy.sort(
+      (a, b) =>
+        b.likesCount - a.likesCount ||
+        b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+  if (sortBy === 'most_played') {
+    return copy.sort(
+      (a, b) =>
+        b.playsCount - a.playsCount ||
+        b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+  if (sortBy === 'hardest') {
+    return copy.sort(
+      (a, b) =>
+        b.difficultyTier - a.difficultyTier ||
+        b.likesCount - a.likesCount ||
+        b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+  return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function hydrateVaultSnapshot(
+  snap: VaultSnapshotResponse
+): CommunityLevelRecord[] {
+  const likedSet = new Set<string>(snap.liked_ids ?? []);
+  const clearedSet = new Set<string>(snap.cleared_ids ?? []);
+
+  if (snap.leaderboards) {
+    for (const [lvlId, rawEntries] of Object.entries(snap.leaderboards)) {
+      leaderboardCache.set(
+        lvlId,
+        (rawEntries ?? []).map((row) => ({
+          id: row.id,
+          playerName: row.player_name,
+          clearSeconds: row.clear_seconds,
+          stars: row.stars,
+          createdAt: row.created_at,
+          isMe: !!row.is_me,
+        }))
+      );
+    }
+  }
+
+  return (snap.levels ?? []).map((r, idx) =>
+    hydrateCommunityRow(r, idx, likedSet, clearedSet)
+  );
+}
+
+function readOfflineVaultSnapshot(): VaultSnapshotResponse | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_VAULT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VaultSnapshotResponse;
+    if (!parsed || !Array.isArray(parsed.levels)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchCommunityLevels(opts?: {
   sortBy?: CommunitySortBy;
   onlyIds?: string[];
@@ -302,49 +380,48 @@ export async function fetchCommunityLevels(opts?: {
   let pending = inFlightVaultFetches.get(sortBy);
   if (!pending) {
     pending = (async () => {
-      const clientId = getClientFingerprint();
-      const sb = getSupabase();
-      const { data, error } = await sb.rpc('get_community_vault_snapshot', {
-        p_client_id: clientId,
-        p_sort_by: sortBy,
-      });
+      try {
+        const clientId = getClientFingerprint();
+        const sb = getSupabase();
+        const { data, error } = await sb.rpc('get_community_vault_snapshot', {
+          p_client_id: clientId,
+          p_sort_by: sortBy,
+        });
 
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      const snap = (data ?? {
-        levels: [],
-        liked_ids: [],
-        cleared_ids: [],
-        leaderboards: {},
-      }) as VaultSnapshotResponse;
-
-      const likedSet = new Set<string>(snap.liked_ids ?? []);
-      const clearedSet = new Set<string>(snap.cleared_ids ?? []);
-
-      // Hydrate all bundled Top-50 leaderboards into memory so clicking Trophy is 0ms!
-      if (snap.leaderboards) {
-        for (const [lvlId, rawEntries] of Object.entries(snap.leaderboards)) {
-          leaderboardCache.set(
-            lvlId,
-            (rawEntries ?? []).map((row) => ({
-              id: row.id,
-              playerName: row.player_name,
-              clearSeconds: row.clear_seconds,
-              stars: row.stars,
-              createdAt: row.created_at,
-              isMe: !!row.is_me,
-            }))
-          );
+        if (error) {
+          throw new Error(error.message);
         }
-      }
 
-      const hydrated = (snap.levels ?? []).map((r, idx) =>
-        hydrateCommunityRow(r, idx, likedSet, clearedSet)
-      );
-      vaultFeedCache.set(sortBy, hydrated);
-      return hydrated;
+        const snap = (data ?? {
+          levels: [],
+          liked_ids: [],
+          cleared_ids: [],
+          leaderboards: {},
+        }) as VaultSnapshotResponse;
+
+        offlineVaultFallbackActive = false;
+        try {
+          localStorage.setItem(OFFLINE_VAULT_KEY, JSON.stringify(snap));
+        } catch {
+          // ignore localStorage quota errors
+        }
+
+        const hydrated = hydrateVaultSnapshot(snap);
+        vaultFeedCache.set(sortBy, hydrated);
+        return hydrated;
+      } catch (networkErr) {
+        const offlineSnap = readOfflineVaultSnapshot();
+        if (offlineSnap) {
+          offlineVaultFallbackActive = true;
+          const hydrated = sortRecordsLocally(
+            hydrateVaultSnapshot(offlineSnap),
+            sortBy
+          );
+          vaultFeedCache.set(sortBy, hydrated);
+          return hydrated;
+        }
+        throw networkErr;
+      }
     })().finally(() => {
       inFlightVaultFetches.delete(sortBy);
     });
@@ -513,6 +590,63 @@ export async function recordCommunityPlay(levelDbId: string): Promise<void> {
   });
 }
 
+interface PendingCommunityClear {
+  levelDbId: string;
+  playerName?: string;
+  clearSeconds: number;
+  hintsUsed: number;
+  solutionHash: string;
+}
+
+function readPendingClears(): PendingCommunityClear[] {
+  try {
+    const raw = localStorage.getItem(PENDING_CLEARS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PendingCommunityClear[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingClears(items: PendingCommunityClear[]): void {
+  try {
+    if (items.length === 0) localStorage.removeItem(PENDING_CLEARS_KEY);
+    else localStorage.setItem(PENDING_CLEARS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function flushPendingCommunityClears(): Promise<void> {
+  if (!supabaseInstance) return;
+  const queued = readPendingClears();
+  if (queued.length === 0) return;
+
+  const clientId = getClientFingerprint();
+  const remaining: PendingCommunityClear[] = [];
+  for (const item of queued) {
+    try {
+      const { error } = await supabaseInstance.rpc('submit_community_clear', {
+        p_level_id: item.levelDbId,
+        p_client_id: clientId,
+        p_player_name: item.playerName?.trim() || null,
+        p_clear_seconds: Math.max(1, Math.round(item.clearSeconds)),
+        p_hints_used: item.hintsUsed,
+        p_solution_hash: item.solutionHash,
+        p_increment_clear: true,
+      });
+      if (error) remaining.push(item);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  writePendingClears(remaining);
+  if (remaining.length < queued.length) {
+    vaultFeedCache.clear();
+  }
+}
+
 export async function submitCommunityClear(params: {
   levelDbId: string;
   playerName?: string;
@@ -525,27 +659,43 @@ export async function submitCommunityClear(params: {
   if (params.playerName && params.playerName.trim().length >= 2) {
     savePlayerNickname(params.playerName);
   }
-  const { data, error } = await getSupabase().rpc('submit_community_clear', {
-    p_level_id: params.levelDbId,
-    p_client_id: clientId,
-    p_player_name: params.playerName?.trim() || null,
-    p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
-    p_hints_used: params.hintsUsed,
-    p_solution_hash: params.solutionHash,
-    p_increment_clear: params.incrementClear ?? true,
-  });
+  try {
+    const { data, error } = await getSupabase().rpc('submit_community_clear', {
+      p_level_id: params.levelDbId,
+      p_client_id: clientId,
+      p_player_name: params.playerName?.trim() || null,
+      p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
+      p_hints_used: params.hintsUsed,
+      p_solution_hash: params.solutionHash,
+      p_increment_clear: params.incrementClear ?? true,
+    });
 
-  if (error) {
-    throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const res = data as { stars: 0 | 1 | 2 | 3; posted_to_leaderboard: boolean };
+    vaultFeedCache.clear();
+    leaderboardCache.delete(params.levelDbId);
+    return {
+      stars: res.stars,
+      postedToLeaderboard: res.posted_to_leaderboard,
+    };
+  } catch (err) {
+    // Queue clear locally if offline so it syncs automatically when back online!
+    const existing = readPendingClears().filter(
+      (q) => q.levelDbId !== params.levelDbId
+    );
+    existing.push({
+      levelDbId: params.levelDbId,
+      playerName: params.playerName,
+      clearSeconds: params.clearSeconds,
+      hintsUsed: params.hintsUsed,
+      solutionHash: params.solutionHash,
+    });
+    writePendingClears(existing);
+    throw err;
   }
-
-  const res = data as { stars: 0 | 1 | 2 | 3; posted_to_leaderboard: boolean };
-  vaultFeedCache.clear();
-  leaderboardCache.delete(params.levelDbId);
-  return {
-    stars: res.stars,
-    postedToLeaderboard: res.posted_to_leaderboard,
-  };
 }
 
 export async function toggleCommunityLike(

@@ -7,9 +7,11 @@ import {
   fetchCommunityLevels,
   fetchLevelLeaderboard,
   fetchThreadComments,
+  flushPendingCommunityClears,
   getCachedCommunityLevels,
   getCachedLeaderboard,
   getSavedCreatorNickname,
+  isUsingOfflineVaultFallback,
   LeaderboardEntry,
   moderateThreadComment,
   prefetchThreadComments,
@@ -40,6 +42,7 @@ import {
   Zap,
   Bookmark,
   MessageSquare,
+  WifiOff,
 } from 'lucide-react';
 
 interface CommunityVaultProps {
@@ -64,6 +67,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     () => getCachedCommunityLevels('newest') === null
   );
   const [loadError, setLoadError] = useState<string>('');
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined'
+      ? !navigator.onLine || isUsingOfflineVaultFallback()
+      : false
+  );
 
   const [sortBy, setSortBy] = useState<CommunitySortBy>('newest');
   const [showBookmarkedOnly, setShowBookmarkedOnly] = useState<boolean>(false);
@@ -120,7 +128,12 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
       try {
         const list = await fetchCommunityLevels({ sortBy });
         setRecords(list);
+        setIsOffline(
+          (typeof navigator !== 'undefined' && !navigator.onLine) ||
+            isUsingOfflineVaultFallback()
+        );
       } catch (err) {
+        setIsOffline(typeof navigator !== 'undefined' && !navigator.onLine);
         if (!cached) {
           setLoadError(
             err instanceof Error
@@ -137,6 +150,22 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
   useEffect(() => {
     loadLevels();
+  }, [loadLevels]);
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      void flushPendingCommunityClears().finally(() => {
+        void loadLevels(true);
+      });
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
   }, [loadLevels]);
 
   const filteredRecords = useMemo(() => {
@@ -522,7 +551,16 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
       </div>
 
       {/* Main Cards Grid */}
-      <main className="max-w-6xl mx-auto px-3.5 sm:px-8 py-4 sm:py-5">
+      <main className="max-w-6xl mx-auto px-3.5 sm:px-8 py-4 sm:py-5 space-y-3">
+        {isOffline && records.length > 0 && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              Offline Mode — playing cached Community Vault levels. Any clears will sync
+              when you reconnect!
+            </span>
+          </div>
+        )}
         {loadError ? (
           <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-6 text-center space-y-2">
             <p className="text-sm font-bold text-rose-600 dark:text-rose-400">
