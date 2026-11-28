@@ -41,6 +41,7 @@ interface PixelArtRevealModalProps {
   elapsedSeconds: number;
   hintsUsed?: number;
   earnedStars?: 1 | 2 | 3;
+  isReplayRun?: boolean;
   closeLabel?: string;
   initialLiked?: boolean;
   isBookmarked?: boolean;
@@ -57,6 +58,7 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   elapsedSeconds,
   hintsUsed = 0,
   earnedStars,
+  isReplayRun = false,
   closeLabel = 'Scrapbook Hub',
   initialLiked = false,
   isBookmarked = false,
@@ -370,7 +372,29 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                       )}
                     </div>
 
-                    {noHintsMet ? (
+                    {isReplayRun ? (
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        {myRank ? (
+                          <>
+                            Your first finish (
+                            <strong>{formatClock(myRank.clearSeconds)}</strong>) is
+                            locked on the Leaderboard. Replays count for personal ★
+                            mastery!
+                          </>
+                        ) : (
+                          <>
+                            Replay run — only your first finish qualifies for the
+                            Leaderboard (personal ★ mastery still updates!).
+                          </>
+                        )}
+                      </p>
+                    ) : scorePosted && myRank ? (
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        First finish locked in at{' '}
+                        <strong>{formatClock(myRank.clearSeconds)}</strong> as{' '}
+                        <strong>@{myRank.playerName}</strong>!
+                      </p>
+                    ) : noHintsMet ? (
                       <form onSubmit={handlePostLeaderboard} className="flex gap-1.5">
                         <input
                           type="text"
@@ -387,15 +411,13 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                         >
                           {postingScore
                             ? 'Posting...'
-                            : scorePosted
-                            ? 'Update PB'
                             : `Post ${formatClock(elapsedSeconds)}`}
                         </button>
                       </form>
                     ) : (
                       <p className="text-[11px] text-[var(--ink-muted)]">
-                        Only <strong>0-Hint</strong> clears qualify for the Speed
-                        Leaderboard. Replay without hints to post a ranked time!
+                        Only <strong>0-Hint</strong> first clears qualify for the
+                        Leaderboard.
                       </p>
                     )}
 
@@ -453,13 +475,17 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
           >
             {closeLabel}
           </button>
-          {!isUnverifiedCommunity && stars < 3 && onReplayLevel && (
+          {onReplayLevel && (
             <button
               onClick={onReplayLevel}
-              className="inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs sm:text-sm font-semibold hover:bg-amber-500/20 transition"
+              className={`inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${
+                !isUnverifiedCommunity && stars < 3
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                  : 'border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]'
+              }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Retry for 3★
+              {!isUnverifiedCommunity && stars < 3 ? 'Retry for 3★' : 'Replay'}
             </button>
           )}
           {onNextLevel && (

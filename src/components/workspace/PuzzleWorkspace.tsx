@@ -66,6 +66,8 @@ import {
 interface PuzzleWorkspaceProps {
   level: EligramLevel;
   initialProgress?: LevelProgress;
+  replayMode?: boolean;
+  alreadyCleared?: boolean;
   assistProfile: AssistProfile;
   seenTutorials: string[];
   verificationMode?: boolean;
@@ -122,6 +124,8 @@ function deriveInitialAutoLocks(
 export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   level,
   initialProgress,
+  replayMode = false,
+  alreadyCleared = false,
   assistProfile,
   seenTutorials,
   verificationMode = false,
@@ -137,6 +141,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   onBack,
   onNextLevel,
 }) => {
+  const hadPriorSolve =
+    alreadyCleared ||
+    initialProgress?.status === 'solved' ||
+    (initialProgress?.unlockedReveal !== undefined &&
+      initialProgress?.bestSeconds !== undefined);
+
   const tutorialCategory = useMemo(
     () => resolveTutorialCategory(level),
     [level]
@@ -147,7 +157,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   // Single atomic history object so rapid Undo/Redo spam never drops a click!
   const [history, setHistory] = useState<BoardHistory>(() => {
     const startCells =
-      initialProgress?.cells && initialProgress.cells.length === level.cellCount
+      !replayMode &&
+      initialProgress?.cells &&
+      initialProgress.cells.length === level.cellCount
         ? [...initialProgress.cells]
         : Array(level.cellCount).fill(0);
     return {
@@ -164,29 +176,33 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const mountedLevelIdRef = useRef<string>(level.id);
   const initialProgressRef = useRef<LevelProgress | undefined>(initialProgress);
   initialProgressRef.current = initialProgress;
+  const hadPriorSolveRef = useRef<boolean>(hadPriorSolve);
+  hadPriorSolveRef.current = hadPriorSolve;
   const solvedSnapshotRef = useRef<LevelProgress | null>(null);
 
   // Single simplified Trial Mode snapshot (null = normal ink, number[] = pre-trial confirmed board)
   const [trialBaseCells, setTrialBaseCells] = useState<number[] | null>(() =>
-    initialProgress?.whatIfStack && initialProgress.whatIfStack.length > 0
+    !replayMode &&
+    initialProgress?.whatIfStack &&
+    initialProgress.whatIfStack.length > 0
       ? [...initialProgress.whatIfStack[0].snapshotCells]
       : null
   );
 
   const [manualStrikes, setManualStrikes] = useState<Set<string>>(
-    () => new Set(initialProgress?.manualClueStrikes ?? [])
+    () => new Set(replayMode ? [] : initialProgress?.manualClueStrikes ?? [])
   );
   const [elapsed, setElapsed] = useState<number>(
-    () => initialProgress?.elapsedSeconds ?? 0
+    () => (replayMode ? 0 : initialProgress?.elapsedSeconds ?? 0)
   );
   const [hintsUsed, setHintsUsed] = useState<number>(
-    () => initialProgress?.hintsUsed ?? 0
+    () => (replayMode ? 0 : initialProgress?.hintsUsed ?? 0)
   );
   const [lastEarnedStars, setLastEarnedStars] = useState<1 | 2 | 3 | undefined>(
-    () => initialProgress?.bestStars
+    () => (replayMode ? undefined : initialProgress?.bestStars)
   );
   const [isSolved, setIsSolved] = useState<boolean>(
-    () => initialProgress?.status === 'solved'
+    () => !replayMode && initialProgress?.status === 'solved'
   );
   const [activeReveal, setActiveReveal] = useState<PixelArtReveal | null>(
     () => initialProgress?.unlockedReveal ?? level.reveal ?? null
@@ -262,7 +278,11 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
   const [telemetry, setTelemetry] = useState<BoardAssistTelemetry | null>(null);
   const [hintOpen, setHintOpen] = useState<boolean>(false);
+  const [confirmingHint, setConfirmingHint] = useState<boolean>(false);
   const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
+  const [isReplaySession, setIsReplaySession] = useState<boolean>(
+    () => replayMode && hadPriorSolve
+  );
 
   // Convert single trialBaseCells into compatible 1-item array for board visual tinting
   const whatIfStack: WhatIfLayer[] = useMemo(
@@ -282,7 +302,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   );
 
   const accumulatedMsRef = useRef<number>(
-    (initialProgress?.elapsedSeconds ?? 0) * 1000
+    (replayMode ? 0 : initialProgress?.elapsedSeconds ?? 0) * 1000
   );
   const activeSinceMsRef = useRef<number | null>(null);
 
@@ -418,7 +438,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const hintsUsedRef = useRef<number>(hintsUsed);
   hintsUsedRef.current = hintsUsed;
   const hintChargedStepRef = useRef<number>(-1);
-  const playRecordedRef = useRef<boolean>(false);
+  const playRecordedRef = useRef<boolean>(replayMode || hadPriorSolve);
 
   const isSolvedRef = useRef<boolean>(isSolved);
   isSolvedRef.current = isSolved;
@@ -494,12 +514,67 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const latestSnapshotGetterRef = useRef(buildProgressSnapshot);
   latestSnapshotGetterRef.current = buildProgressSnapshot;
 
-  // Debounced save on board actions (strictly scoped to mounted level.id)
+  // If opening "View" on a cloud-cleared community puzzle whose board wasn't cached locally yet, hydrate it cleanly
+  useEffect(() => {
+    if (
+      replayMode ||
+      verificationMode ||
+      !alreadyCleared ||
+      initialProgress?.status === 'solved'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    import('../../engine/workerClient')
+      .then(({ requestSolveLevel }) => requestSolveLevel(level))
+      .then(async (rep) => {
+        if (cancelled || !rep.solved) return;
+        const solvedCells = rep.board.map((v) => (v === 1 ? 1 : 2));
+        const binary = rep.board.map((v) => (v === 1 ? 1 : 0));
+        let rev = level.reveal ?? null;
+        if (!rev && level.encryptedReveal) {
+          rev = await decryptRevealWithSolution(level.encryptedReveal, binary);
+        }
+        if (
+          rev &&
+          level.communityMeta &&
+          (!rev.title?.trim() ||
+            rev.title.trim() === 'Our Favorite Memory' ||
+            rev.title.trim() === 'Untitled Puzzle')
+        ) {
+          rev = { ...rev, title: level.communityMeta.publicTitle };
+        }
+        if (cancelled) return;
+        isSolvedRef.current = true;
+        setIsSolved(true);
+        const solvedHist: BoardHistory = {
+          cells: solvedCells,
+          autoLocked: new Set(),
+          past: [],
+          future: [],
+        };
+        historyRef.current = solvedHist;
+        setHistory(solvedHist);
+        if (rev) setActiveReveal(rev);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [replayMode, verificationMode, alreadyCleared, initialProgress?.status, level]);
+
+  // Debounced save on board actions (never overwrites a solved puzzle mid-replay!)
   useEffect(() => {
     if (mountedLevelIdRef.current !== level.id) return;
-    if (isSolved) return;
+    if (isSolved || hadPriorSolveRef.current) return;
     const saveTimer = setTimeout(() => {
-      if (mountedLevelIdRef.current !== level.id || isSolvedRef.current) return;
+      if (
+        mountedLevelIdRef.current !== level.id ||
+        isSolvedRef.current ||
+        hadPriorSolveRef.current
+      ) {
+        return;
+      }
       const snap = latestSnapshotGetterRef.current();
       if (
         snap.status === 'unstarted' &&
@@ -513,7 +588,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     return () => clearTimeout(saveTimer);
   }, [cells, whatIfStack, manualStrikes, isSolved, level.id, onSaveProgress]);
 
-  // Periodic 10s checkpoint + tab hide/refresh + unmount flush so thinking time is NEVER lost
+  // Periodic 10s checkpoint + tab hide/refresh + unmount flush (preserves prior solved state on mid-replay quit!)
   useEffect(() => {
     const boundLevelId = level.id;
     const flushNow = () => {
@@ -522,6 +597,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         if (solvedSnapshotRef.current) {
           onSaveProgress(boundLevelId, solvedSnapshotRef.current);
         }
+        return;
+      }
+      if (hadPriorSolveRef.current) {
         return;
       }
       const snap = latestSnapshotGetterRef.current();
@@ -535,7 +613,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       onSaveProgress(boundLevelId, snap);
     };
     const checkpoint = setInterval(() => {
-      if (!isSolvedRef.current) flushNow();
+      if (!isSolvedRef.current && !hadPriorSolveRef.current) flushNow();
     }, 10000);
     const onVisChange = () => {
       if (document.visibilityState === 'hidden') flushNow();
@@ -554,7 +632,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const handleBackClick = useCallback(() => {
     if (isSolvedRef.current && solvedSnapshotRef.current) {
       onSaveProgress(level.id, solvedSnapshotRef.current);
-    } else {
+    } else if (!hadPriorSolveRef.current) {
       const snap = latestSnapshotGetterRef.current();
       if (
         snap.status !== 'unstarted' ||
@@ -694,7 +772,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             !isUnverifiedCommunity && finalHints === 0 && savedNick.length >= 2
               ? savedNick
               : undefined,
-          incrementClear: true,
+          incrementClear: !hadPriorSolveRef.current,
         }).catch(() => {});
       }
 
@@ -734,6 +812,8 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         solvedAt: prevProg?.solvedAt ?? new Date().toISOString(),
         unlockedReveal: rev,
       };
+      hadPriorSolveRef.current = true;
+      initialProgressRef.current = solvedSnap;
       solvedSnapshotRef.current = solvedSnap;
       if (mountedLevelIdRef.current === level.id) {
         onSaveProgress(level.id, solvedSnap);
@@ -868,10 +948,11 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const executeFullRestart = () => {
     const freshCells = Array(level.cellCount).fill(0);
     const prevProg = initialProgressRef.current;
-    const hadPriorSolve =
-      prevProg?.status === 'solved' ||
-      (prevProg?.unlockedReveal !== undefined &&
-        prevProg?.bestSeconds !== undefined);
+    const priorSolved = hadPriorSolveRef.current;
+
+    if (priorSolved) {
+      setIsReplaySession(true);
+    }
 
     solvedSnapshotRef.current = null;
     isSolvedRef.current = false;
@@ -899,28 +980,38 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     setManualStrikes(new Set());
     setPanOffset({ r: 0, c: 0 });
     setHintOpen(false);
+    setConfirmingHint(false);
     setConfirmingReset(false);
 
-    onSaveProgress(level.id, {
-      status: 'unstarted',
-      cells: freshCells,
-      whatIfStack: [],
-      manualClueStrikes: [],
-      elapsedSeconds: 0,
-      hintsUsed: 0,
-      bestSeconds: hadPriorSolve ? prevProg?.bestSeconds : undefined,
-      bestStars: hadPriorSolve ? prevProg?.bestStars : undefined,
-      solvedAt: hadPriorSolve ? prevProg?.solvedAt : undefined,
-      unlockedReveal: hadPriorSolve ? prevProg?.unlockedReveal : undefined,
-    });
+    // Only clear stored progress if the puzzle has NOT already been solved!
+    // During a Replay of an already-solved puzzle, keep the saved solved record untouched.
+    if (!priorSolved) {
+      onSaveProgress(level.id, {
+        status: 'unstarted',
+        cells: freshCells,
+        whatIfStack: [],
+        manualClueStrikes: [],
+        elapsedSeconds: 0,
+        hintsUsed: 0,
+        bestSeconds: prevProg?.bestSeconds,
+        bestStars: prevProg?.bestStars,
+        solvedAt: prevProg?.solvedAt,
+        unlockedReveal: prevProg?.unlockedReveal,
+      });
+    }
   };
 
   const handleResetClick = () => {
-    const hasProgress = cells.some((v) => v !== 0) || elapsed >= 5;
+    setConfirmingHint(false);
+    if (isSolved) {
+      executeFullRestart();
+      return;
+    }
+    const hasProgress = cells.some((v) => v !== 0) || elapsed >= 3;
     if (!hasProgress) {
       executeFullRestart();
     } else {
-      setConfirmingReset(true);
+      setConfirmingReset((cur) => !cur);
     }
   };
 
@@ -997,20 +1088,32 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     return m;
   }, [hintOpen, curHint]);
 
+  const revealHintConfirmed = () => {
+    setConfirmingHint(false);
+    setHintOpen(true);
+    if (hintChargedStepRef.current !== history.past.length) {
+      hintChargedStepRef.current = history.past.length;
+      setHintsUsed((c) => {
+        const nxt = c + 1;
+        hintsUsedRef.current = nxt;
+        return nxt;
+      });
+    }
+  };
+
   const handleToggleHint = () => {
     if (verificationMode || isSolved || !curHint) return;
-    setHintOpen((prevOpen) => {
-      const nextOpen = !prevOpen;
-      if (nextOpen && hintChargedStepRef.current !== history.past.length) {
-        hintChargedStepRef.current = history.past.length;
-        setHintsUsed((c) => {
-          const nxt = c + 1;
-          hintsUsedRef.current = nxt;
-          return nxt;
-        });
-      }
-      return nextOpen;
-    });
+    if (hintOpen) {
+      setHintOpen(false);
+      return;
+    }
+    // Warn before the first hint on any puzzle with stars / leaderboard!
+    if (hintsUsedRef.current === 0 && !isUnverifiedCommunity) {
+      setConfirmingReset(false);
+      setConfirmingHint((v) => !v);
+      return;
+    }
+    revealHintConfirmed();
   };
 
   const applyCurrentHint = () => {
@@ -1042,7 +1145,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     level.rules.singleIsland || level.rules.forbid2x2Filled
   );
   const hasAnyBanner =
-    hasRuleBanner || trialBaseCells !== null || !!(hintOpen && curHint);
+    hasRuleBanner ||
+    trialBaseCells !== null ||
+    confirmingHint ||
+    !!(hintOpen && curHint);
 
   return (
     <div className="h-[100dvh] overflow-hidden flex flex-col bg-[var(--paper-bg)] text-[var(--ink-primary)]">
@@ -1171,13 +1277,23 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           )}
 
           {isSolved && activeReveal && (
-            <button
-              onClick={() => setShowRevealModal(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-semibold"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              View Art
-            </button>
+            <>
+              <button
+                onClick={executeFullRestart}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
+                title="Play again from a fresh blank grid"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Replay
+              </button>
+              <button
+                onClick={() => setShowRevealModal(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-semibold"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                View Art
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -1222,6 +1338,30 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           {trialBaseCells !== null && (
             <div className="px-3.5 py-1 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-xs font-medium">
               Trial Mode Active — temporary test marks appear in teal
+            </div>
+          )}
+
+          {confirmingHint && (
+            <div className="max-w-2xl w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-[var(--ink-primary)]">
+                {level.communityMeta && !isReplaySession
+                  ? 'Using a hint deducts 1★ and closes Leaderboard entry once finished. (You can still Reset 0:00 before finishing to stay eligible.)'
+                  : 'Using a hint deducts 1★ on this run (max 2★).'}
+              </span>
+              <div className="flex items-center gap-1.5 ml-auto">
+                <button
+                  onClick={revealHintConfirmed}
+                  className="px-3 py-1 rounded-lg bg-[var(--accent-amber)] text-white font-bold hover:opacity-90 transition"
+                >
+                  Use Hint
+                </button>
+                <button
+                  onClick={() => setConfirmingHint(false)}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           )}
 
@@ -1539,25 +1679,30 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               <ZoomIn className="w-4 h-4" />
             </button>
             {confirmingReset ? (
-              <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs">
+              <div className="flex items-center gap-1">
                 <button
                   onClick={executeFullRestart}
-                  className="px-2 py-1 rounded-lg bg-rose-600 text-white font-semibold"
+                  className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition"
                 >
-                  Restart 0:00
+                  Confirm
                 </button>
                 <button
                   onClick={() => setConfirmingReset(false)}
-                  className="px-1.5 py-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="p-2 rounded-xl border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+                  title="Cancel"
                 >
-                  Cancel
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
               <button
                 onClick={handleResetClick}
-                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                title="Restart Puzzle & Timer (0:00)"
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition"
+                title={
+                  isSolved
+                    ? 'Replay Puzzle from 0:00'
+                    : 'Reset Grid & Timer (0:00)'
+                }
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -1587,6 +1732,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           elapsedSeconds={Math.max(1, elapsed)}
           hintsUsed={hintsUsed}
           earnedStars={lastEarnedStars}
+          isReplayRun={isReplaySession}
           closeLabel={closeLabel}
           initialLiked={initialLiked}
           isBookmarked={isBookmarked}

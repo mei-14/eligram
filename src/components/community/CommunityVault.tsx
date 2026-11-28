@@ -47,13 +47,18 @@ import {
   MessageSquare,
   WifiOff,
   Pencil,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
 
 interface CommunityVaultProps {
   saveState: EligramSaveState;
   onToggleBookmark: (levelDbId: string) => void;
   onRenameUsername: (newName: string) => Promise<void>;
-  onPlayCommunityLevel: (record: CommunityLevelRecord) => void;
+  onPlayCommunityLevel: (
+    record: CommunityLevelRecord,
+    mode?: 'play' | 'view' | 'replay'
+  ) => void;
   onOpenStudio: () => void;
   onBackToHub: () => void;
 }
@@ -448,8 +453,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     }
   };
 
-  const handlePlay = (rec: CommunityLevelRecord) => {
-    onPlayCommunityLevel(rec);
+  const handlePlay = (
+    rec: CommunityLevelRecord,
+    mode: 'play' | 'view' | 'replay' = 'play'
+  ) => {
+    onPlayCommunityLevel(rec, mode);
   };
 
   return (
@@ -1034,13 +1042,34 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                         )}
                       </div>
 
-                      <button
-                        onClick={() => handlePlay(rec)}
-                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition shadow-sm"
-                      >
-                        <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
-                        {solved ? 'Replay' : inProg ? 'Resume' : 'Play'}
-                      </button>
+                      {solved ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => handlePlay(rec, 'view')}
+                            className="inline-flex items-center justify-center gap-1 py-1.5 sm:py-2 px-2 rounded-lg sm:rounded-xl border border-[var(--paper-border)] bg-[var(--paper-elevated)] text-[var(--ink-primary)] text-xs font-bold hover:opacity-90 transition"
+                            title="View your completed grid and Polaroid artwork"
+                          >
+                            <Eye className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            onClick={() => handlePlay(rec, 'replay')}
+                            className="inline-flex items-center justify-center gap-1 py-1.5 sm:py-2 px-2 rounded-lg sm:rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition shadow-sm"
+                            title="Play again from a fresh blank grid (leaving mid-replay keeps your solved progress)"
+                          >
+                            <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>Replay</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => handlePlay(rec, 'play')}
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition shadow-sm"
+                        >
+                          <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+                          {inProg ? 'Resume' : 'Play'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1174,8 +1203,11 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             <button
               onClick={() => {
                 const target = leaderboardTarget;
+                const isTargetSolved =
+                  saveState.progressByLevel[target.level.id]?.status ===
+                    'solved' || target.clearedByMe;
                 setLeaderboardTarget(null);
-                handlePlay(target);
+                handlePlay(target, isTargetSolved ? 'replay' : 'play');
               }}
               className="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 transition"
             >

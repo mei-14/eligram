@@ -50,7 +50,13 @@ const ScreenFallback: React.FC = () => (
 type ActiveScreen =
   | { view: 'hub' }
   | { view: 'community' }
-  | { view: 'play'; levelId: string; communityRecord?: CommunityLevelRecord }
+  | {
+      view: 'play';
+      levelId: string;
+      communityRecord?: CommunityLevelRecord;
+      replay?: boolean;
+      runId?: number;
+    }
   | { view: 'studio'; editingLevelId?: string };
 
 export const App: React.FC = () => {
@@ -490,11 +496,13 @@ export const App: React.FC = () => {
           saveState={saveState}
           onToggleBookmark={handleToggleBookmark}
           onRenameUsername={handleRenameUsername}
-          onPlayCommunityLevel={(record) =>
+          onPlayCommunityLevel={(record, mode = 'play') =>
             setScreen({
               view: 'play',
               levelId: record.level.id,
               communityRecord: record,
+              replay: mode === 'replay',
+              runId: Date.now(),
             })
           }
           onOpenStudio={() => setScreen({ view: 'studio' })}
@@ -514,9 +522,11 @@ export const App: React.FC = () => {
       return (
         <Suspense fallback={<ScreenFallback />}>
           <PuzzleWorkspace
-            key={`comm_${commRec.id}`}
+            key={`comm_${commRec.id}_${screen.runId ?? 0}`}
             level={commLevel}
             initialProgress={saveState.progressByLevel[commLevel.id]}
+            replayMode={!!screen.replay}
+            alreadyCleared={!!commRec.clearedByMe}
             assistProfile={saveState.assistProfile}
             seenTutorials={saveState.seenTutorials ?? []}
             closeLabel="Community Vault"
