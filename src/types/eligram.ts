@@ -205,6 +205,10 @@ export interface EligramSaveState {
   torusV2ResetDone?: boolean;
   timerLeakRepairV1Done?: boolean;
   customDifficultyCalibrated?: boolean;
+  clientFingerprint?: string;
+  syncSecret?: string;
+  deviceLinkCode?: string;
+  displayName?: string;
   bookmarkedCommunityIds?: string[];
   progressByLevel: Record<string, LevelProgress>;
   customLevels: EligramLevel[];

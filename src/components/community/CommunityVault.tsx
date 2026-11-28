@@ -5,15 +5,17 @@ import {
   CommunityLevelRecord,
   CommunitySortBy,
   fetchCommunityLevels,
-  fetchLevelLeaderboard,
+  fetchLevelLeaderboardWithRank,
   fetchThreadComments,
   flushPendingCommunityClears,
   getCachedCommunityLevels,
   getCachedLeaderboard,
-  getSavedCreatorNickname,
+  getCachedMyLeaderboardRank,
+  getSavedPlayerNickname,
   isUsingOfflineVaultFallback,
   LeaderboardEntry,
   moderateThreadComment,
+  PersonalLeaderboardRank,
   prefetchThreadComments,
   toggleCommunityLike,
   unpublishCommunityLevel,
@@ -32,7 +34,8 @@ import {
   PlusCircle,
   RefreshCw,
   ShieldCheck,
-  KeyRound,
+  MoreHorizontal,
+  User,
   Star,
   Lock,
   X,
@@ -43,11 +46,13 @@ import {
   Bookmark,
   MessageSquare,
   WifiOff,
+  Pencil,
 } from 'lucide-react';
 
 interface CommunityVaultProps {
   saveState: EligramSaveState;
   onToggleBookmark: (levelDbId: string) => void;
+  onRenameUsername: (newName: string) => Promise<void>;
   onPlayCommunityLevel: (record: CommunityLevelRecord) => void;
   onOpenStudio: () => void;
   onBackToHub: () => void;
@@ -56,6 +61,7 @@ interface CommunityVaultProps {
 export const CommunityVault: React.FC<CommunityVaultProps> = ({
   saveState,
   onToggleBookmark,
+  onRenameUsername,
   onPlayCommunityLevel,
   onOpenStudio,
   onBackToHub,
@@ -75,6 +81,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
   const [sortBy, setSortBy] = useState<CommunitySortBy>('newest');
   const [showBookmarkedOnly, setShowBookmarkedOnly] = useState<boolean>(false);
+  const [showMineOnly, setShowMineOnly] = useState<boolean>(false);
   const [verifiedOnly, setVerifiedOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [tierFilter, setTierFilter] = useState<number | null>(null);
@@ -91,18 +98,23 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
   const [leaderboardEntries, setLeaderboardEntries] = useState<
     LeaderboardEntry[]
   >([]);
+  const [myLeaderboardRank, setMyLeaderboardRank] =
+    useState<PersonalLeaderboardRank | null>(null);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState<boolean>(false);
 
-  // Creator Commands Modal State (Unpublish / Update Meta / Moderate Comments via Nickname + PIN)
+  // Username Change Modal State
+  const [showRenameModal, setShowRenameModal] = useState<boolean>(false);
+  const [renameInput, setRenameInput] = useState<string>('');
+  const [renamingBusy, setRenamingBusy] = useState<boolean>(false);
+  const [renameError, setRenameError] = useState<string>('');
+  const currentUsername = saveState.displayName || getSavedPlayerNickname();
+
+  // Creator Manage Modal State (Automatic Creator Ownership — No PIN Required)
   const [creatorTarget, setCreatorTarget] =
     useState<CommunityLevelRecord | null>(null);
-  const [creatorTab, setCreatorTab] = useState<'unpublish' | 'edit' | 'comments'>(
-    'unpublish'
+  const [creatorTab, setCreatorTab] = useState<'edit' | 'comments' | 'unpublish'>(
+    'edit'
   );
-  const [cmdNickname, setCmdNickname] = useState<string>(() =>
-    getSavedCreatorNickname()
-  );
-  const [cmdPin, setCmdPin] = useState<string>('');
   const [cmdPublicTitle, setCmdPublicTitle] = useState<string>('');
   const [cmdParSeconds, setCmdParSeconds] = useState<number>(120);
   const [cmdBusy, setCmdBusy] = useState<boolean>(false);
@@ -110,6 +122,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
   const [modComments, setModComments] = useState<CommunityCommentEntry[] | null>(
     null
   );
+  const [loadingModComments, setLoadingModComments] = useState<boolean>(false);
 
   // Comments Modal State
   const [commentsTarget, setCommentsTarget] =
@@ -168,9 +181,15 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     };
   }, [loadLevels]);
 
+  const myPuzzlesCount = useMemo(
+    () => records.filter((r) => r.isMine).length,
+    [records]
+  );
+
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return records.filter((rec) => {
+      if (showMineOnly && !rec.isMine) return false;
       if (showBookmarkedOnly && !bookmarkedSet.has(rec.id)) return false;
       if (verifiedOnly && !rec.isVerified) return false;
       if (tierFilter !== null && rec.difficultyTier !== tierFilter) return false;
@@ -181,7 +200,15 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
         rec.creatorName.toLowerCase().includes(q.replace(/^@/, ''))
       );
     });
-  }, [records, searchQuery, tierFilter, showBookmarkedOnly, verifiedOnly, bookmarkedSet]);
+  }, [
+    records,
+    searchQuery,
+    tierFilter,
+    showMineOnly,
+    showBookmarkedOnly,
+    verifiedOnly,
+    bookmarkedSet,
+  ]);
 
   const handleLikeClick = async (
     e: React.MouseEvent,
@@ -219,40 +246,92 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     e.stopPropagation();
     setLeaderboardTarget(rec);
     const cached = getCachedLeaderboard(rec.id);
+    const cachedRank = getCachedMyLeaderboardRank(rec.id);
     if (cached !== null) {
       setLeaderboardEntries(cached);
+      setMyLeaderboardRank(cachedRank);
       setLoadingLeaderboard(false);
-      fetchLevelLeaderboard(rec.id)
-        .then((rows) => setLeaderboardEntries(rows))
+      fetchLevelLeaderboardWithRank(rec.id)
+        .then((res) => {
+          setLeaderboardEntries(res.entries);
+          setMyLeaderboardRank(res.myRank);
+        })
         .catch(() => {});
       return;
     }
     setLoadingLeaderboard(true);
     setLeaderboardEntries([]);
+    setMyLeaderboardRank(null);
     try {
-      const rows = await fetchLevelLeaderboard(rec.id);
-      setLeaderboardEntries(rows);
+      const res = await fetchLevelLeaderboardWithRank(rec.id);
+      setLeaderboardEntries(res.entries);
+      setMyLeaderboardRank(res.myRank);
     } catch {
       setLeaderboardEntries([]);
+      setMyLeaderboardRank(null);
     } finally {
       setLoadingLeaderboard(false);
+    }
+  };
+
+  const handleOpenRenameModal = () => {
+    setRenameInput(saveState.displayName || getSavedPlayerNickname());
+    setRenameError('');
+    setShowRenameModal(true);
+  };
+
+  const handleSubmitRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = renameInput.trim();
+    if (trimmed.length < 2 || trimmed.length > 24) {
+      setRenameError('Username must be between 2 and 24 characters.');
+      return;
+    }
+    setRenamingBusy(true);
+    setRenameError('');
+    try {
+      await onRenameUsername(trimmed);
+      setShowRenameModal(false);
+      void loadLevels(true);
+    } catch (err) {
+      setRenameError(
+        err instanceof Error ? err.message : 'Could not update username.'
+      );
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
+
+  const loadModerationComments = async (levelId: string) => {
+    setLoadingModComments(true);
+    setCmdError('');
+    try {
+      const list = await fetchThreadComments(levelId);
+      setModComments(list);
+    } catch (err) {
+      setCmdError(
+        err instanceof Error ? err.message : 'Failed to load comments.'
+      );
+    } finally {
+      setLoadingModComments(false);
     }
   };
 
   const handleOpenCreatorCommands = (
     e: React.MouseEvent,
     rec: CommunityLevelRecord,
-    initialTab: 'unpublish' | 'edit' | 'comments' = 'unpublish'
+    initialTab: 'edit' | 'comments' | 'unpublish' = 'edit'
   ) => {
     e.stopPropagation();
     setCreatorTarget(rec);
     setCreatorTab(initialTab);
-    setCmdNickname(getSavedCreatorNickname() || rec.creatorName);
-    setCmdPin('');
     setCmdPublicTitle(rec.publicTitle);
     setCmdParSeconds(rec.parSeconds);
     setCmdError('');
     setModComments(null);
+    if (initialTab === 'comments') {
+      void loadModerationComments(rec.id);
+    }
   };
 
   const syncRecordCommentsCount = (levelId: string, nextCount: number) => {
@@ -281,23 +360,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     setCommentsTarget(rec);
   };
 
-  const handleLoadModerationComments = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!creatorTarget) return;
-    setCmdBusy(true);
-    setCmdError('');
-    try {
-      const list = await fetchThreadComments(creatorTarget.id);
-      setModComments(list);
-    } catch (err) {
-      setCmdError(
-        err instanceof Error ? err.message : 'Failed to load comments.'
-      );
-    } finally {
-      setCmdBusy(false);
-    }
-  };
-
   const handleModerateDeleteComment = async (commentId: number) => {
     if (!creatorTarget) return;
     setCmdBusy(true);
@@ -306,8 +368,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
       const res = await moderateThreadComment({
         commentId,
         levelDbId: creatorTarget.id,
-        creatorName: cmdNickname,
-        pin: cmdPin,
       });
       syncRecordCommentsCount(creatorTarget.id, res.commentsCount);
       setModComments((prev) =>
@@ -317,7 +377,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
       );
     } catch (err) {
       setCmdError(
-        err instanceof Error ? err.message : 'Incorrect Creator Nickname or PIN.'
+        err instanceof Error ? err.message : 'Failed to remove comment.'
       );
     } finally {
       setCmdBusy(false);
@@ -332,8 +392,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     try {
       await unpublishCommunityLevel({
         levelDbId: creatorTarget.id,
-        creatorName: cmdNickname,
-        pin: cmdPin,
       });
       setRecords((prev) => prev.filter((r) => r.id !== creatorTarget.id));
       setCreatorTarget(null);
@@ -354,8 +412,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
     try {
       await updateCommunityLevelMeta({
         levelDbId: creatorTarget.id,
-        creatorName: cmdNickname,
-        pin: cmdPin,
         publicTitle: cmdPublicTitle,
         parSeconds: cmdParSeconds,
       });
@@ -424,10 +480,43 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
-              onClick={() => setShowBookmarkedOnly((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
+              onClick={handleOpenRenameModal}
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-2 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+              title="Change your @username across puzzles, leaderboards, and comments"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span className="hidden sm:inline max-w-[110px] truncate">
+                {currentUsername ? `@${currentUsername}` : 'Set Name'}
+              </span>
+            </button>
+            <button
+              onClick={() => {
+                setShowMineOnly((v) => !v);
+                if (!showMineOnly) setShowBookmarkedOnly(false);
+              }}
+              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                showMineOnly
+                  ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+              }`}
+              title="Show puzzles created by you"
+            >
+              <User
+                className={`w-3.5 h-3.5 ${
+                  showMineOnly ? 'text-white' : 'text-[var(--accent-primary)]'
+                }`}
+              />
+              <span className="hidden md:inline">My Puzzles</span>
+              <span>({myPuzzlesCount})</span>
+            </button>
+            <button
+              onClick={() => {
+                setShowBookmarkedOnly((v) => !v);
+                if (!showBookmarkedOnly) setShowMineOnly(false);
+              }}
+              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
                 showBookmarkedOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
                   : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
@@ -439,7 +528,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
                 }`}
               />
-              <span className="hidden sm:inline">Bookmarked</span>
+              <span className="hidden md:inline">Bookmarked</span>
               <span>({bookmarkedSet.size})</span>
             </button>
             <button
@@ -579,7 +668,35 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
           </div>
         ) : filteredRecords.length === 0 ? (
           <div className="rounded-2xl bg-[var(--paper-surface)] border border-dashed border-[var(--paper-border)] p-10 text-center space-y-3">
-            {showBookmarkedOnly ? (
+            {showMineOnly ? (
+              <>
+                <User className="w-8 h-8 text-[var(--accent-primary)] mx-auto" />
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold">
+                    You Haven’t Published Any Puzzles Yet
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
+                    Create a puzzle in the Custom Studio and publish it to see and manage
+                    your creations here.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => setShowMineOnly(false)}
+                    className="px-4 py-2 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
+                  >
+                    Show All Levels
+                  </button>
+                  <button
+                    onClick={onOpenStudio}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 transition"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    Create Puzzle
+                  </button>
+                </div>
+              </>
+            ) : showBookmarkedOnly ? (
               <>
                 <Bookmark className="w-8 h-8 text-amber-500 mx-auto" />
                 <div className="space-y-1">
@@ -687,13 +804,15 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                           <span className="hidden sm:inline">Verified</span>
                         </span>
                       )}
-                      <button
-                        onClick={(e) => handleOpenCreatorCommands(e, rec)}
-                        className="p-1 rounded-lg border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-amber-500 hover:bg-[var(--paper-elevated)] transition"
-                        title="Creator Commands (Unpublish / Edit with PIN)"
-                      >
-                        <KeyRound className="w-3 h-3" />
-                      </button>
+                      {rec.isMine && (
+                        <button
+                          onClick={(e) => handleOpenCreatorCommands(e, rec)}
+                          className="p-1 rounded-lg border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+                          title="Manage Your Puzzle"
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -773,9 +892,19 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                             </span>
                           ))}
                       </div>
-                      <p className="text-[11px] sm:text-xs text-[var(--ink-muted)] truncate">
-                        @{rec.creatorName} · {rec.playsCount}p ({clearRate}%)
-                      </p>
+                      <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-[var(--ink-muted)]">
+                        <span className="truncate">@{rec.creatorName}</span>
+                        <span
+                          className="inline-flex items-center gap-1 shrink-0 font-mono text-[10px] sm:text-[11px]"
+                          title={`${rec.playsCount} ${
+                            rec.playsCount === 1 ? 'player' : 'players'
+                          } (${clearRate}% clear rate)`}
+                        >
+                          <User className="w-3 h-3 shrink-0" />
+                          <span>{rec.playsCount}</span>
+                          <span>({clearRate}%)</span>
+                        </span>
+                      </div>
                     </div>
 
                     <div className="space-y-1.5 pt-0.5">
@@ -887,6 +1016,50 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               </button>
             </div>
 
+            {/* Pinned Personal Ranking Card */}
+            {!loadingLeaderboard && (
+              <div
+                className={`rounded-xl px-3.5 py-2.5 border text-xs ${
+                  myLeaderboardRank
+                    ? 'bg-teal-500/12 border-teal-500/35'
+                    : 'bg-[var(--paper-elevated)] border-[var(--paper-border)] text-[var(--ink-muted)]'
+                }`}
+              >
+                {myLeaderboardRank ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2 py-0.5 rounded-md bg-teal-600 text-white font-mono font-extrabold text-[11px] shrink-0">
+                        Your Rank #{myLeaderboardRank.rank}
+                      </span>
+                      <span className="truncate font-bold text-[var(--ink-primary)]">
+                        @{myLeaderboardRank.playerName}
+                      </span>
+                      <span className="text-[11px] text-[var(--ink-muted)] shrink-0">
+                        of {myLeaderboardRank.totalEntries}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 font-mono">
+                      <span className="text-amber-500 text-[11px]">
+                        {'★'.repeat(myLeaderboardRank.stars)}
+                      </span>
+                      <span className="font-extrabold text-[var(--accent-primary)]">
+                        {formatClock(myLeaderboardRank.clearSeconds)}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      Your Rank: Unranked
+                    </span>
+                    <span className="text-[11px]">
+                      Solve with 0 hints to claim a spot!
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {loadingLeaderboard ? (
               <div className="py-8 text-center text-xs font-mono text-[var(--ink-muted)]">
                 Loading fastest solvers...
@@ -945,7 +1118,68 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
         </div>
       )}
 
-      {/* Creator Commands Modal (PIN-Verified Unpublish / Edit Meta) */}
+      {/* Creator Manage Modal (Automatic Ownership — No PIN Required) */}
+      {showRenameModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={() => setShowRenameModal(false)}
+        >
+          <form
+            onSubmit={handleSubmitRename}
+            className="max-w-sm w-full rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-5 space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-[var(--accent-primary)]" />
+                <h3 className="text-base font-bold">Change Username</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRenameModal(false)}
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Updates your @username across all your published puzzles, leaderboard
+              times, comments, and synced devices.
+            </p>
+            <input
+              type="text"
+              required
+              autoFocus
+              minLength={2}
+              maxLength={24}
+              value={renameInput}
+              onChange={(e) => setRenameInput(e.target.value)}
+              placeholder="Enter new @username..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
+            />
+            {renameError && (
+              <p className="text-xs font-semibold text-rose-600">{renameError}</p>
+            )}
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowRenameModal(false)}
+                className="flex-1 py-2 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={renamingBusy || renameInput.trim().length < 2}
+                className="flex-1 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 disabled:opacity-50 transition"
+              >
+                {renamingBusy ? 'Saving...' : 'Save Username'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {creatorTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
@@ -957,9 +1191,9 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-amber-500" />
+                <MoreHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />
                 <h3 className="text-base font-bold">
-                  Creator Commands ({creatorTarget.shortCode})
+                  Manage Puzzle ({creatorTarget.shortCode})
                 </h3>
               </div>
               <button
@@ -971,20 +1205,6 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--paper-elevated)] text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatorTab('unpublish');
-                  setCmdError('');
-                }}
-                className={`py-1.5 rounded-lg transition ${
-                  creatorTab === 'unpublish'
-                    ? 'bg-rose-600 text-white'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Unpublish
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1004,6 +1224,9 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                 onClick={() => {
                   setCreatorTab('comments');
                   setCmdError('');
+                  if (modComments === null) {
+                    void loadModerationComments(creatorTarget.id);
+                  }
                 }}
                 className={`py-1.5 rounded-lg transition ${
                   creatorTab === 'comments'
@@ -1013,6 +1236,20 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
               >
                 Comments ({creatorTarget.commentsCount})
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatorTab('unpublish');
+                  setCmdError('');
+                }}
+                className={`py-1.5 rounded-lg transition ${
+                  creatorTab === 'unpublish'
+                    ? 'bg-rose-600 text-white'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                Unpublish
+              </button>
             </div>
 
             <form
@@ -1021,35 +1258,10 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   ? handleExecuteUnpublish
                   : creatorTab === 'edit'
                   ? handleExecuteUpdateMeta
-                  : handleLoadModerationComments
+                  : (e) => e.preventDefault()
               }
               className="space-y-3 text-xs"
             >
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="font-semibold block">Creator Nickname</label>
-                  <input
-                    type="text"
-                    required
-                    value={cmdNickname}
-                    onChange={(e) => setCmdNickname(e.target.value)}
-                    placeholder={`@${creatorTarget.creatorName}`}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold block">Secret Creator PIN</label>
-                  <input
-                    type="password"
-                    required
-                    value={cmdPin}
-                    onChange={(e) => setCmdPin(e.target.value)}
-                    placeholder="Enter your PIN"
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
-                  />
-                </div>
-              </div>
-
               {creatorTab === 'edit' ? (
                 <div className="space-y-2.5 pt-1">
                   <div className="space-y-1">
@@ -1085,18 +1297,16 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                 </div>
               ) : creatorTab === 'comments' ? (
                 <div className="space-y-2 pt-1">
-                  {modComments === null ? (
-                    <p className="text-[var(--ink-muted)]">
-                      Enter your Creator Nickname + PIN and click{' '}
-                      <strong>Unlock Comments</strong> to review and delete any comment on
-                      your puzzle.
+                  {loadingModComments ? (
+                    <p className="py-4 text-center text-[var(--ink-muted)] font-mono">
+                      Loading comments...
                     </p>
-                  ) : modComments.length === 0 ? (
+                  ) : !modComments || modComments.length === 0 ? (
                     <p className="py-3 text-center text-[var(--ink-muted)]">
                       No comments on this puzzle yet.
                     </p>
                   ) : (
-                    <div className="space-y-1.5 max-h-52 overflow-y-auto">
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto">
                       {modComments.map((c) => (
                         <div
                           key={c.id}
@@ -1123,10 +1333,13 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                   )}
                 </div>
               ) : (
-                <p className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[var(--ink-muted)] leading-relaxed">
-                  Unpublishing removes <strong>{creatorTarget.publicTitle}</strong> (
-                  {creatorTarget.shortCode}) from the public Community Vault immediately
-                  after verifying your Creator Nickname + PIN.
+                <p className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[var(--ink-muted)] leading-relaxed">
+                  Are you sure you want to unpublish{' '}
+                  <strong className="text-[var(--ink-primary)]">
+                    {creatorTarget.publicTitle}
+                  </strong>{' '}
+                  ({creatorTarget.shortCode})? It will be removed from the public
+                  Community Vault immediately.
                 </p>
               )}
 
@@ -1144,7 +1357,7 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                 >
                   Close
                 </button>
-                {(creatorTab !== 'comments' || modComments === null) && (
+                {creatorTab !== 'comments' && (
                   <button
                     type="submit"
                     disabled={cmdBusy}
@@ -1154,14 +1367,14 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                         : 'bg-teal-600 hover:bg-teal-700'
                     }`}
                   >
-                    {creatorTab === 'unpublish' && <Trash2 className="w-3.5 h-3.5" />}
+                    {creatorTab === 'unpublish' && (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
                     {cmdBusy
-                      ? 'Verifying PIN...'
+                      ? 'Saving...'
                       : creatorTab === 'unpublish'
                       ? 'Confirm Unpublish'
-                      : creatorTab === 'edit'
-                      ? 'Save Changes'
-                      : 'Unlock Comments'}
+                      : 'Save Changes'}
                   </button>
                 )}
               </div>

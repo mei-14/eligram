@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   CageConstraint,
   EligramLevel,
+  EligramSaveState,
   EncryptedPayload,
   GlobalRules,
   LineConstraint,
@@ -61,15 +62,22 @@ export function getClientFingerprint(): string {
 
 export function getSavedPlayerNickname(): string {
   try {
-    return localStorage.getItem(PLAYER_NICK_KEY) || '';
+    return (
+      localStorage.getItem(PLAYER_NICK_KEY) ||
+      localStorage.getItem(CREATOR_NICK_KEY) ||
+      ''
+    );
   } catch {
     return '';
   }
 }
 
 export function savePlayerNickname(name: string): void {
+  const trimmed = name.trim();
+  if (!trimmed) return;
   try {
-    localStorage.setItem(PLAYER_NICK_KEY, name.trim());
+    localStorage.setItem(PLAYER_NICK_KEY, trimmed);
+    localStorage.setItem(CREATOR_NICK_KEY, trimmed);
   } catch {
     // ignore storage errors
   }
@@ -77,15 +85,22 @@ export function savePlayerNickname(name: string): void {
 
 export function getSavedCreatorNickname(): string {
   try {
-    return localStorage.getItem(CREATOR_NICK_KEY) || '';
+    return (
+      localStorage.getItem(CREATOR_NICK_KEY) ||
+      localStorage.getItem(PLAYER_NICK_KEY) ||
+      ''
+    );
   } catch {
     return '';
   }
 }
 
 export function saveCreatorNickname(name: string): void {
+  const trimmed = name.trim();
+  if (!trimmed) return;
   try {
-    localStorage.setItem(CREATOR_NICK_KEY, name.trim());
+    localStorage.setItem(CREATOR_NICK_KEY, trimmed);
+    localStorage.setItem(PLAYER_NICK_KEY, trimmed);
   } catch {
     // ignore storage errors
   }
@@ -145,6 +160,7 @@ export interface CommunityLevelRecord {
   createdAt: string;
   likedByMe: boolean;
   clearedByMe: boolean;
+  isMine: boolean;
   level: EligramLevel;
 }
 
@@ -170,6 +186,16 @@ export interface LeaderboardEntry {
   isMe: boolean;
 }
 
+export interface PersonalLeaderboardRank {
+  id: number;
+  playerName: string;
+  clearSeconds: number;
+  stars: 1 | 2 | 3;
+  createdAt: string;
+  rank: number;
+  totalEntries: number;
+}
+
 export type CommunitySortBy = 'newest' | 'most_liked' | 'most_played' | 'hardest';
 
 // Fast in-memory Stale-While-Revalidate (SWR) caches for 0ms Vault & Leaderboard opens
@@ -179,6 +205,7 @@ const inFlightVaultFetches = new Map<
   Promise<CommunityLevelRecord[]>
 >();
 const leaderboardCache = new Map<string, LeaderboardEntry[]>();
+const myRankCache = new Map<string, PersonalLeaderboardRank | null>();
 const commentsCache = new Map<string, CommunityCommentEntry[]>();
 
 export function getCachedCommunityLevels(
@@ -191,6 +218,12 @@ export function getCachedLeaderboard(
   levelDbId: string
 ): LeaderboardEntry[] | null {
   return leaderboardCache.get(levelDbId) ?? null;
+}
+
+export function getCachedMyLeaderboardRank(
+  levelDbId: string
+): PersonalLeaderboardRank | null {
+  return myRankCache.get(levelDbId) ?? null;
 }
 
 export function getCachedThreadComments(
@@ -214,7 +247,8 @@ function hydrateCommunityRow(
   row: CommunityLevelRow,
   idx: number,
   likedSet: Set<string>,
-  clearedSet: Set<string>
+  clearedSet: Set<string>,
+  mineSet: Set<string>
 ): CommunityLevelRecord {
   const spec = row.level_spec;
   const isVerified = row.is_verified !== false;
@@ -278,14 +312,26 @@ function hydrateCommunityRow(
     createdAt: row.created_at,
     likedByMe: likedSet.has(row.id),
     clearedByMe: clearedSet.has(row.id),
+    isMine: mineSet.has(row.id),
     level,
   };
+}
+
+interface RawPersonalRank {
+  id: number;
+  player_name: string;
+  clear_seconds: number;
+  stars: 1 | 2 | 3;
+  created_at: string;
+  rank: number;
+  total_entries: number;
 }
 
 interface VaultSnapshotResponse {
   levels: CommunityLevelRow[];
   liked_ids: string[];
   cleared_ids: string[];
+  my_level_ids?: string[];
   leaderboards: Record<
     string,
     {
@@ -297,6 +343,7 @@ interface VaultSnapshotResponse {
       is_me: boolean;
     }[]
   >;
+  my_ranks?: Record<string, RawPersonalRank>;
 }
 
 function sortRecordsLocally(
@@ -334,6 +381,7 @@ function hydrateVaultSnapshot(
 ): CommunityLevelRecord[] {
   const likedSet = new Set<string>(snap.liked_ids ?? []);
   const clearedSet = new Set<string>(snap.cleared_ids ?? []);
+  const mineSet = new Set<string>(snap.my_level_ids ?? []);
 
   if (snap.leaderboards) {
     for (const [lvlId, rawEntries] of Object.entries(snap.leaderboards)) {
@@ -348,11 +396,26 @@ function hydrateVaultSnapshot(
           isMe: !!row.is_me,
         }))
       );
+      const rawRank = snap.my_ranks?.[lvlId];
+      myRankCache.set(
+        lvlId,
+        rawRank
+          ? {
+              id: rawRank.id,
+              playerName: rawRank.player_name,
+              clearSeconds: rawRank.clear_seconds,
+              stars: rawRank.stars,
+              createdAt: rawRank.created_at,
+              rank: rawRank.rank,
+              totalEntries: rawRank.total_entries,
+            }
+          : null
+      );
     }
   }
 
   return (snap.levels ?? []).map((r, idx) =>
-    hydrateCommunityRow(r, idx, likedSet, clearedSet)
+    hydrateCommunityRow(r, idx, likedSet, clearedSet, mineSet)
   );
 }
 
@@ -436,32 +499,66 @@ export async function fetchCommunityLevels(opts?: {
   return allRecords;
 }
 
-export async function fetchLevelLeaderboard(
-  levelDbId: string
-): Promise<LeaderboardEntry[]> {
+export async function fetchLevelLeaderboardWithRank(levelDbId: string): Promise<{
+  entries: LeaderboardEntry[];
+  myRank: PersonalLeaderboardRank | null;
+}> {
   const clientId = getClientFingerprint();
-  const { data, error } = await getSupabase()
-    .from('community_leaderboard')
-    .select('id, client_id, player_name, clear_seconds, stars, created_at')
-    .eq('level_id', levelDbId)
-    .order('clear_seconds', { ascending: true })
-    .order('created_at', { ascending: true })
-    .limit(50);
+  const { data, error } = await getSupabase().rpc(
+    'get_level_leaderboard_with_my_rank',
+    {
+      p_level_id: levelDbId,
+      p_client_id: clientId,
+    }
+  );
 
   if (error) {
     throw new Error(error.message);
   }
 
-  const mapped = (data ?? []).map((row) => ({
-    id: row.id as number,
-    playerName: row.player_name as string,
-    clearSeconds: row.clear_seconds as number,
-    stars: row.stars as 1 | 2 | 3,
-    createdAt: row.created_at as string,
-    isMe: row.client_id === clientId,
+  const payload = (data ?? { entries: [], my_rank: null }) as {
+    entries: {
+      id: number;
+      player_name: string;
+      clear_seconds: number;
+      stars: 1 | 2 | 3;
+      created_at: string;
+      is_me: boolean;
+    }[];
+    my_rank: RawPersonalRank | null;
+  };
+
+  const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
+    id: row.id,
+    playerName: row.player_name,
+    clearSeconds: row.clear_seconds,
+    stars: row.stars,
+    createdAt: row.created_at,
+    isMe: !!row.is_me,
   }));
-  leaderboardCache.set(levelDbId, mapped);
-  return mapped;
+
+  const myRank: PersonalLeaderboardRank | null = payload.my_rank
+    ? {
+        id: payload.my_rank.id,
+        playerName: payload.my_rank.player_name,
+        clearSeconds: payload.my_rank.clear_seconds,
+        stars: payload.my_rank.stars,
+        createdAt: payload.my_rank.created_at,
+        rank: payload.my_rank.rank,
+        totalEntries: payload.my_rank.total_entries,
+      }
+    : null;
+
+  leaderboardCache.set(levelDbId, entries);
+  myRankCache.set(levelDbId, myRank);
+  return { entries, myRank };
+}
+
+export async function fetchLevelLeaderboard(
+  levelDbId: string
+): Promise<LeaderboardEntry[]> {
+  const res = await fetchLevelLeaderboardWithRank(levelDbId);
+  return res.entries;
 }
 
 export function describeLevelGridLabel(level: EligramLevel): string {
@@ -483,7 +580,6 @@ export async function publishLevelToCommunity(params: {
   encryptedReveal: EncryptedPayload;
   publicTitle: string;
   creatorName: string;
-  pin: string;
   isVerified: boolean;
   creatorClearSeconds?: number;
   parSeconds?: number;
@@ -506,7 +602,7 @@ export async function publishLevelToCommunity(params: {
   const { data, error } = await getSupabase().rpc('publish_community_level', {
     p_public_title: params.publicTitle.trim(),
     p_creator_name: params.creatorName.trim(),
-    p_pin: params.pin.trim(),
+    p_pin: clientId,
     p_solution_hash: params.draftLevel.solutionHash,
     p_mode_tag: params.draftLevel.modeTag,
     p_grid_label: describeLevelGridLabel(params.draftLevel),
@@ -546,13 +642,12 @@ export async function publishLevelToCommunity(params: {
 
 export async function unpublishCommunityLevel(params: {
   levelDbId: string;
-  creatorName: string;
-  pin: string;
 }): Promise<void> {
+  const clientId = getClientFingerprint();
   const { error } = await getSupabase().rpc('unpublish_community_level', {
     p_level_id: params.levelDbId,
-    p_creator_name: params.creatorName.trim(),
-    p_pin: params.pin.trim(),
+    p_creator_name: getSavedCreatorNickname(),
+    p_pin: clientId,
   });
   if (error) {
     throw new Error(error.message);
@@ -564,15 +659,14 @@ export async function unpublishCommunityLevel(params: {
 
 export async function updateCommunityLevelMeta(params: {
   levelDbId: string;
-  creatorName: string;
-  pin: string;
   publicTitle: string;
   parSeconds: number;
 }): Promise<void> {
+  const clientId = getClientFingerprint();
   const { error } = await getSupabase().rpc('update_community_level_meta', {
     p_level_id: params.levelDbId,
-    p_creator_name: params.creatorName.trim(),
-    p_pin: params.pin.trim(),
+    p_creator_name: getSavedCreatorNickname(),
+    p_pin: clientId,
     p_public_title: params.publicTitle.trim(),
     p_par_seconds: params.parSeconds,
   });
@@ -873,14 +967,13 @@ export async function deleteOwnThreadComment(params: {
 export async function moderateThreadComment(params: {
   commentId: number;
   levelDbId: string;
-  creatorName: string;
-  pin: string;
 }): Promise<{ commentsCount: number }> {
+  const clientId = getClientFingerprint();
   const { data, error } = await getSupabase().rpc('moderate_thread_comment', {
     p_comment_id: params.commentId,
     p_level_id: params.levelDbId,
-    p_creator_name: params.creatorName.trim(),
-    p_pin: params.pin.trim(),
+    p_creator_name: getSavedCreatorNickname(),
+    p_pin: clientId,
   });
 
   if (error) {
@@ -891,4 +984,141 @@ export async function moderateThreadComment(params: {
   commentsCache.delete(params.levelDbId);
   vaultFeedCache.clear();
   return { commentsCount: res.comments_count };
+}
+
+export async function updateMyDisplayName(
+  newName: string,
+  syncSecret?: string
+): Promise<{
+  displayName: string;
+  levelsUpdated: number;
+  scoresUpdated: number;
+  commentsUpdated: number;
+}> {
+  const trimmed = newName.trim();
+  if (trimmed.length < 2 || trimmed.length > 24) {
+    throw new Error('Username must be between 2 and 24 characters.');
+  }
+  const clientId = getClientFingerprint();
+  const { data, error } = await getSupabase().rpc('update_my_display_name', {
+    p_client_id: clientId,
+    p_new_name: trimmed,
+    p_sync_secret: syncSecret ?? null,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  savePlayerNickname(trimmed);
+  vaultFeedCache.clear();
+  leaderboardCache.clear();
+  myRankCache.clear();
+  commentsCache.clear();
+
+  const res = data as {
+    display_name: string;
+    levels_updated: number;
+    scores_updated: number;
+    comments_updated: number;
+  };
+  return {
+    displayName: res.display_name,
+    levelsUpdated: res.levels_updated ?? 0,
+    scoresUpdated: res.scores_updated ?? 0,
+    commentsUpdated: res.comments_updated ?? 0,
+  };
+}
+
+export interface CloudSaveSyncResponse {
+  linkCode: string;
+  clientId: string;
+  displayName: string | null;
+  savePayload: Partial<EligramSaveState>;
+  updatedAt: string;
+}
+
+export async function syncCloudSave(params: {
+  syncSecret: string;
+  clientId?: string;
+  displayName?: string;
+  savePayload?: Partial<EligramSaveState>;
+  push?: boolean;
+}): Promise<CloudSaveSyncResponse | null> {
+  if (!supabaseInstance) return null;
+  const clientId = params.clientId || getClientFingerprint();
+  const { data, error } = await supabaseInstance.rpc('sync_cloud_save', {
+    p_sync_secret: params.syncSecret,
+    p_client_id: clientId,
+    p_display_name: params.displayName?.trim() || null,
+    p_save_payload: params.savePayload ?? null,
+    p_push: !!params.push,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const row = data as {
+    link_code: string;
+    client_id: string;
+    display_name: string | null;
+    save_payload: Partial<EligramSaveState>;
+    updated_at: string;
+  };
+
+  if (row.display_name) {
+    savePlayerNickname(row.display_name);
+  }
+
+  return {
+    linkCode: row.link_code,
+    clientId: row.client_id,
+    displayName: row.display_name,
+    savePayload: row.save_payload ?? {},
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function claimDeviceLinkCode(linkCode: string): Promise<{
+  syncSecret: string;
+  linkCode: string;
+  clientId: string;
+  displayName: string | null;
+  savePayload: Partial<EligramSaveState>;
+  updatedAt: string;
+}> {
+  const { data, error } = await getSupabase().rpc('claim_device_link_code', {
+    p_link_code: linkCode.trim(),
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const row = data as {
+    sync_secret: string;
+    link_code: string;
+    client_id: string;
+    display_name: string | null;
+    save_payload: Partial<EligramSaveState>;
+    updated_at: string;
+  };
+
+  if (row.display_name) {
+    savePlayerNickname(row.display_name);
+  }
+  vaultFeedCache.clear();
+  leaderboardCache.clear();
+  myRankCache.clear();
+  commentsCache.clear();
+
+  return {
+    syncSecret: row.sync_secret,
+    linkCode: row.link_code,
+    clientId: row.client_id,
+    displayName: row.display_name,
+    savePayload: row.save_payload ?? {},
+    updatedAt: row.updated_at,
+  };
 }

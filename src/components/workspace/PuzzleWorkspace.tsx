@@ -53,6 +53,7 @@ import {
   ChevronDown,
   Star,
   ShieldCheck,
+  Hand,
 } from 'lucide-react';
 
 interface PuzzleWorkspaceProps {
@@ -186,11 +187,52 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const [showRevealModal, setShowRevealModal] = useState<boolean>(false);
 
   const [activeTool, setActiveTool] = useState<1 | 2>(1);
+  const [panMode, setPanMode] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<{ r: number; c: number }>({
     r: 0,
     c: 0,
   });
+  const stageRef = useRef<HTMLElement | null>(null);
+  const stageDragRef = useRef<{
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+  const [stageViewport, setStageViewport] = useState<{ w: number; h: number }>(
+    () => ({
+      w: typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 24) : 800,
+      h: typeof window !== 'undefined' ? Math.max(240, window.innerHeight - 160) : 600,
+    })
+  );
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padX =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0);
+      const padY =
+        (parseFloat(style.paddingTop) || 0) +
+        (parseFloat(style.paddingBottom) || 0);
+      const w = Math.max(200, Math.floor(el.clientWidth - padX));
+      const h = Math.max(200, Math.floor(el.clientHeight - padY));
+      setStageViewport((prev) =>
+        Math.abs(prev.w - w) <= 1 && Math.abs(prev.h - h) <= 1 ? prev : { w, h }
+      );
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
 
   const [telemetry, setTelemetry] = useState<BoardAssistTelemetry | null>(null);
   const [hintOpen, setHintOpen] = useState<boolean>(false);
@@ -266,6 +308,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     setShowRevealModal(false);
     setPanOffset({ r: 0, c: 0 });
     setZoom(1);
+    setPanMode(false);
     setHintOpen(false);
     const cat = resolveTutorialCategory(level);
     setShowTutorial(!verificationMode && !seenTutorials.includes(cat));
@@ -551,13 +594,17 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         !e.metaKey &&
         (e.key === '1' || e.key.toLowerCase() === 'f')
       ) {
+        setPanMode(false);
         setActiveTool(1);
       } else if (
         !e.ctrlKey &&
         !e.metaKey &&
         (e.key === '2' || e.key.toLowerCase() === 'x')
       ) {
+        setPanMode(false);
         setActiveTool(2);
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+        setPanMode((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1165,176 +1212,235 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Main Scrollable / Zoomable Board Stage */}
-      <main className="flex-1 overflow-auto flex items-center justify-center p-4 sm:p-6">
-        {level.topology.kind === 'square' && (
-          <SquareTorusBoard
-            level={level}
-            cells={cells}
-            assistProfile={assistProfile}
-            telemetry={telemetry}
-            whatIfStack={whatIfStack}
-            manualStrikes={manualStrikes}
-            activeTool={activeTool}
-            panOffset={panOffset}
-            zoom={zoom}
-            hintFocusLines={hintFocusLines}
-            hintFocusCages={hintFocusCages}
-            hintPreviewCells={hintPreviewCells}
-            onApplyCells={handleApplyCells}
-            onToggleClueStrike={toggleClueStrike}
-            onFillCageRemainder={handleFillCageRemainder}
-          />
-        )}
-
-        {level.topology.kind === 'hex' && (
-          <HexBoard
-            level={level}
-            cells={cells}
-            assistProfile={assistProfile}
-            telemetry={telemetry}
-            whatIfStack={whatIfStack}
-            manualStrikes={manualStrikes}
-            activeTool={activeTool}
-            zoom={zoom}
-            hintFocusLines={hintFocusLines}
-            hintPreviewCells={hintPreviewCells}
-            onApplyCells={handleApplyCells}
-            onToggleClueStrike={toggleClueStrike}
-          />
-        )}
-
-        {level.topology.kind === 'dual' && (
-          <DualGridBoard
-            level={level}
-            cells={cells}
-            assistProfile={assistProfile}
-            telemetry={telemetry}
-            manualStrikes={manualStrikes}
-            activeTool={activeTool}
-            zoom={zoom}
-            hintFocusLines={hintFocusLines}
-            hintPreviewCells={hintPreviewCells}
-            onApplyCells={handleApplyCells}
-            onToggleClueStrike={toggleClueStrike}
-          />
-        )}
-      </main>
-
-      {/* Bottom Ergonomic Thumb Dock */}
-      <footer className="sticky bottom-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-t border-[var(--paper-border)] px-3 sm:px-6 py-2.5">
-        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          {/* Primary Fill / Cross Toggle */}
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setActiveTool(1)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                activeTool === 1
-                  ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
-                  : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
-              }`}
-            >
-              <span>■</span> Fill (1)
-            </button>
-            <button
-              onClick={() => setActiveTool(2)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                activeTool === 2
-                  ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
-                  : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
-              }`}
-            >
-              <span>×</span> Cross (2)
-            </button>
-          </div>
-
-          {/* Torus Seam Pan Pad (when Torus active) */}
-          {isTorus && (
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs">
-              <span className="font-mono text-[var(--ink-muted)] mr-1">
-                Pan ↻:
-              </span>
-              {canWrapX && (
-                <>
-                  <button
-                    onClick={() =>
-                      setPanOffset((p) => ({ ...p, c: p.c - 1 }))
-                    }
-                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
-                    title="Shift Torus Left"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() =>
-                      setPanOffset((p) => ({ ...p, c: p.c + 1 }))
-                    }
-                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
-                    title="Shift Torus Right"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-              {canWrapY && (
-                <>
-                  <button
-                    onClick={() =>
-                      setPanOffset((p) => ({ ...p, r: p.r - 1 }))
-                    }
-                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
-                    title="Shift Torus Up"
-                  >
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() =>
-                      setPanOffset((p) => ({ ...p, r: p.r + 1 }))
-                    }
-                    className="p-1 rounded hover:bg-[var(--paper-surface)]"
-                    title="Shift Torus Down"
-                  >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-            </div>
+      {/* Main Adaptive Fit-to-Screen / Zoomable Board Stage */}
+      <main
+        ref={stageRef}
+        className="flex-1 overflow-auto flex p-2 sm:p-5"
+        onMouseDown={(e) => {
+          if (!panMode || !stageRef.current) return;
+          stageDragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            scrollLeft: stageRef.current.scrollLeft,
+            scrollTop: stageRef.current.scrollTop,
+          };
+        }}
+        onMouseMove={(e) => {
+          if (!panMode || !stageDragRef.current || !stageRef.current) return;
+          stageRef.current.scrollLeft =
+            stageDragRef.current.scrollLeft -
+            (e.clientX - stageDragRef.current.startX);
+          stageRef.current.scrollTop =
+            stageDragRef.current.scrollTop -
+            (e.clientY - stageDragRef.current.startY);
+        }}
+        onMouseUp={() => {
+          stageDragRef.current = null;
+        }}
+        onMouseLeave={() => {
+          stageDragRef.current = null;
+        }}
+      >
+        <div className="m-auto">
+          {level.topology.kind === 'square' && (
+            <SquareTorusBoard
+              level={level}
+              cells={cells}
+              assistProfile={assistProfile}
+              telemetry={telemetry}
+              whatIfStack={whatIfStack}
+              manualStrikes={manualStrikes}
+              activeTool={activeTool}
+              panOffset={panOffset}
+              zoom={zoom}
+              panMode={panMode}
+              viewportWidth={stageViewport.w}
+              viewportHeight={stageViewport.h}
+              hintFocusLines={hintFocusLines}
+              hintFocusCages={hintFocusCages}
+              hintPreviewCells={hintPreviewCells}
+              onApplyCells={handleApplyCells}
+              onToggleClueStrike={toggleClueStrike}
+              onFillCageRemainder={handleFillCageRemainder}
+            />
           )}
 
-          {/* Clean Trial Mode Controls */}
-          <div className="flex items-center gap-1.5">
+          {level.topology.kind === 'hex' && (
+            <HexBoard
+              level={level}
+              cells={cells}
+              assistProfile={assistProfile}
+              telemetry={telemetry}
+              whatIfStack={whatIfStack}
+              manualStrikes={manualStrikes}
+              activeTool={activeTool}
+              zoom={zoom}
+              panMode={panMode}
+              viewportWidth={stageViewport.w}
+              viewportHeight={stageViewport.h}
+              hintFocusLines={hintFocusLines}
+              hintPreviewCells={hintPreviewCells}
+              onApplyCells={handleApplyCells}
+              onToggleClueStrike={toggleClueStrike}
+            />
+          )}
+
+          {level.topology.kind === 'dual' && (
+            <DualGridBoard
+              level={level}
+              cells={cells}
+              assistProfile={assistProfile}
+              telemetry={telemetry}
+              manualStrikes={manualStrikes}
+              activeTool={activeTool}
+              zoom={zoom}
+              panMode={panMode}
+              viewportWidth={stageViewport.w}
+              viewportHeight={stageViewport.h}
+              hintFocusLines={hintFocusLines}
+              hintPreviewCells={hintPreviewCells}
+              onApplyCells={handleApplyCells}
+              onToggleClueStrike={toggleClueStrike}
+            />
+          )}
+        </div>
+      </main>
+
+      {/* Bottom Ergonomic Thumb Dock (Consistent Left Tools + Right Utility Palette on ALL Puzzles!) */}
+      <footer className="sticky bottom-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-t border-[var(--paper-border)] px-2.5 sm:px-6 py-2">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          {/* Left Cluster: Primary Fill / Cross / Pan + Trial + Torus Seam Pad */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => {
+                  setPanMode(false);
+                  setActiveTool(1);
+                }}
+                className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                  !panMode && activeTool === 1
+                    ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                    : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
+                }`}
+              >
+                <span>■</span> Fill <span className="hidden sm:inline">(1)</span>
+              </button>
+              <button
+                onClick={() => {
+                  setPanMode(false);
+                  setActiveTool(2);
+                }}
+                className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                  !panMode && activeTool === 2
+                    ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                    : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
+                }`}
+              >
+                <span>×</span> Cross <span className="hidden sm:inline">(2)</span>
+              </button>
+              {zoom > 1 && (
+                <button
+                  onClick={() => setPanMode((v) => !v)}
+                  className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
+                    panMode
+                      ? 'bg-teal-600 text-white shadow'
+                      : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
+                  }`}
+                  title="Drag to scroll around zoomed board without marking squares (P)"
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Pan</span>
+                </button>
+              )}
+            </div>
+
+            {/* Clean Trial Mode Controls */}
             {trialBaseCells === null ? (
               <button
                 onClick={startTrialMode}
                 disabled={isSolved}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
                 title="Sketch temporary teal test marks that you can clear or lock in anytime"
               >
                 <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                Trial Mode
+                <span>Trial</span>
+                <span className="hidden sm:inline">Mode</span>
               </button>
             ) : (
-              <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs">
+              <div className="flex items-center gap-1 px-1.5 py-1 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs">
                 <button
                   onClick={lockInTrialMarks}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-700 transition"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-700 transition"
                   title="Convert temporary teal marks into permanent marks"
                 >
                   <Check className="w-3.5 h-3.5" /> Lock In
                 </button>
                 <button
                   onClick={clearTrialMarks}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-[var(--ink-primary)] font-semibold hover:bg-[var(--paper-elevated)] transition"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-[var(--ink-primary)] font-semibold hover:bg-[var(--paper-elevated)] transition"
                   title="Erase all temporary trial marks back to your confirmed board"
                 >
-                  <X className="w-3.5 h-3.5" /> Clear Trial
+                  <X className="w-3.5 h-3.5" /> Clear
                 </button>
+              </div>
+            )}
+
+            {/* Torus Seam Pan Pad (when Torus active) */}
+            {isTorus && (
+              <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs">
+                <span className="font-mono text-[var(--ink-muted)] mr-0.5">
+                  ↻:
+                </span>
+                {canWrapX && (
+                  <>
+                    <button
+                      onClick={() =>
+                        setPanOffset((p) => ({ ...p, c: p.c - 1 }))
+                      }
+                      className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                      title="Shift Torus Left"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() =>
+                        setPanOffset((p) => ({ ...p, c: p.c + 1 }))
+                      }
+                      className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                      title="Shift Torus Right"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                {canWrapY && (
+                  <>
+                    <button
+                      onClick={() =>
+                        setPanOffset((p) => ({ ...p, r: p.r - 1 }))
+                      }
+                      className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                      title="Shift Torus Up"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() =>
+                        setPanOffset((p) => ({ ...p, r: p.r + 1 }))
+                      }
+                      className="p-1 rounded hover:bg-[var(--paper-surface)]"
+                      title="Shift Torus Down"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
 
-          {/* Fast Spam-Ready Undo / Redo / Zoom / Reset */}
-          <div className="flex items-center gap-1">
+          {/* Right Cluster: Undo / Redo / Zoom / Reset — Always Bottom Right (`ml-auto`) */}
+          <div className="flex items-center gap-1 ml-auto">
             <button
               onClick={handleUndo}
               disabled={history.past.length === 0 || isSolved}
@@ -1352,14 +1458,32 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               <Redo2 className="w-4 h-4" />
             </button>
             <button
-              onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))}
+              onClick={() => {
+                const next = Math.max(0.75, +(zoom - 0.25).toFixed(2));
+                setZoom(next);
+                if (next <= 1) setPanMode(false);
+              }}
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
               title="Zoom Out"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
+            {zoom !== 1 && (
+              <button
+                onClick={() => {
+                  setZoom(1);
+                  setPanMode(false);
+                }}
+                className="px-2 py-1.5 rounded-xl border border-[var(--paper-border)] text-[11px] font-mono font-bold hover:bg-[var(--paper-elevated)]"
+                title="Reset Zoom to Fit Screen (100%)"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+            )}
             <button
-              onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
+              onClick={() =>
+                setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))
+              }
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]"
               title="Zoom In"
             >

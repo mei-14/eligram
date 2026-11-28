@@ -11,6 +11,11 @@ import {
   repairTimerLeakProgress,
   resolveBestRecord,
 } from '../../utils/mastery';
+import {
+  DEFAULT_SAVE_STATE,
+  buildCloudSavePayload,
+  mergeSaveStates,
+} from '../../storage/saveStore';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing', () => {
@@ -199,5 +204,86 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       3
     );
     expect(upgraded).toEqual({ bestSeconds: 210, bestStars: 3 });
+  });
+
+  it('merges PC and Phone campaign progress without losing solves, best times, bookmarks, or local photos', () => {
+    const pcSave = {
+      ...DEFAULT_SAVE_STATE,
+      bookmarkedCommunityIds: ['uuid-1'],
+      progressByLevel: {
+        ch1_strawberry: {
+          status: 'solved' as const,
+          cells: [1, 2, 1],
+          whatIfStack: [],
+          manualClueStrikes: [],
+          elapsedSeconds: 42,
+          bestSeconds: 42,
+          bestStars: 3 as const,
+        },
+        ch1_crane: {
+          status: 'in_progress' as const,
+          cells: [1, 0, 0, 0],
+          whatIfStack: [],
+          manualClueStrikes: [],
+          elapsedSeconds: 30,
+        },
+      },
+      customLevels: [
+        {
+          ...BUILTIN_CAMPAIGN_LEVELS[0],
+          id: 'custom_1',
+          reveal: {
+            title: 'My Cat',
+            collection: 'Custom',
+            palette: ['#ffffff', '#111111'],
+            colorGrid: [0, 1],
+            referencePhotoDataUrl: 'data:image/jpeg;base64,LOCALPHOTO',
+          },
+        },
+      ],
+    };
+
+    const phoneRemotePayload = buildCloudSavePayload({
+      ...DEFAULT_SAVE_STATE,
+      displayName: 'mr swabe',
+      bookmarkedCommunityIds: ['uuid-2'],
+      progressByLevel: {
+        ch1_strawberry: {
+          status: 'solved',
+          cells: [1, 2, 1],
+          whatIfStack: [],
+          manualClueStrikes: [],
+          elapsedSeconds: 35,
+          bestSeconds: 35,
+          bestStars: 3,
+        },
+        ch1_crane: {
+          status: 'solved',
+          cells: [1, 1, 2, 1],
+          whatIfStack: [],
+          manualClueStrikes: [],
+          elapsedSeconds: 150,
+          bestSeconds: 150,
+          bestStars: 3,
+        },
+      },
+      customLevels: pcSave.customLevels,
+    });
+
+    // Cloud payload strips raw base64 reference photo to prevent DB bloat
+    expect(
+      phoneRemotePayload.customLevels?.[0]?.reveal?.referencePhotoDataUrl
+    ).toBeUndefined();
+
+    const merged = mergeSaveStates(pcSave, phoneRemotePayload);
+    expect(merged.displayName).toBe('mr swabe');
+    expect(merged.bookmarkedCommunityIds).toEqual(['uuid-1', 'uuid-2']);
+    expect(merged.progressByLevel.ch1_strawberry.bestSeconds).toBe(35);
+    expect(merged.progressByLevel.ch1_crane.status).toBe('solved');
+    expect(merged.progressByLevel.ch1_crane.bestSeconds).toBe(150);
+    // Local referencePhotoDataUrl is preserved on the device that imported it
+    expect(merged.customLevels[0].reveal?.referencePhotoDataUrl).toBe(
+      'data:image/jpeg;base64,LOCALPHOTO'
+    );
   });
 });

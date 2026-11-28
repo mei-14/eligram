@@ -43,7 +43,6 @@ import {
   Trash2,
   Globe,
   CheckCircle2,
-  KeyRound,
   X,
   Copy,
   Check,
@@ -190,7 +189,6 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
   const [creatorName, setCreatorName] = useState<string>(() =>
     getSavedCreatorNickname()
   );
-  const [creatorPin, setCreatorPin] = useState<string>('');
   const [parSecondsInput, setParSecondsInput] = useState<number>(120);
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
   const [publishError, setPublishError] = useState<string>('');
@@ -669,7 +667,6 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
         encryptedReveal,
         publicTitle: publicClueTitle,
         creatorName,
-        pin: creatorPin,
         isVerified: publishingVerified,
         creatorClearSeconds: publishingVerified ? verifiedStamp.clearSeconds : 0,
         parSeconds: publishingVerified
@@ -1323,8 +1320,9 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                   ) : (
                     <>Published as Unverified (no stars or leaderboard) • </>
                   )}
-                  Keep your Nickname (<strong>@{creatorName.trim()}</strong>) and PIN safe
-                  to manage or unpublish anytime.
+                  Your browser is automatically linked as the creator — tap{' '}
+                  <strong>⋯</strong> on your puzzle in Community Vault anytime to edit or
+                  unpublish.
                 </p>
 
                 <div className="flex gap-2 pt-1">
@@ -1393,36 +1391,18 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="font-semibold block">Creator Nickname</label>
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={24}
-                      placeholder="e.g., eli_puzzles"
-                      value={creatorName}
-                      onChange={(e) => setCreatorName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-semibold inline-flex items-center gap-1">
-                      <KeyRound className="w-3.5 h-3.5 text-amber-500" />
-                      Secret Creator PIN
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={4}
-                      maxLength={16}
-                      placeholder="4–16 chars (to unpublish)"
-                      value={creatorPin}
-                      onChange={(e) => setCreatorPin(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label className="font-semibold block">Creator Nickname</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={24}
+                    placeholder="e.g., eli_puzzles"
+                    value={creatorName}
+                    onChange={(e) => setCreatorName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)]"
+                  />
                 </div>
 
                 {isCurrentlyVerified && verifiedStamp && (

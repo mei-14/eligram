@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   EligramLevel,
@@ -8,7 +8,11 @@ import {
 import { BUILTIN_CAMPAIGN_LEVELS, CHAPTERS } from './data/campaigns';
 import {
   DEFAULT_SAVE_STATE,
+  buildCloudSavePayload,
+  ensureOrSyncClientFp,
+  ensureOrSyncSecret,
   loadSaveState,
+  mergeSaveStates,
   persistSaveState,
 } from './storage/saveStore';
 import { soundFX } from './utils/sound';
@@ -55,6 +59,65 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<ActiveScreen>({ view: 'hub' });
   const [showSaveSync, setShowSaveSync] = useState(false);
 
+  const latestSaveRef = useRef<EligramSaveState>(saveState);
+  latestSaveRef.current = saveState;
+  const cloudReadyRef = useRef(false);
+  const lastCloudJsonRef = useRef<string>('');
+  const lastPullTimeRef = useRef<number>(0);
+
+  const pullAndMergeCloudSave = useCallback(async () => {
+    try {
+      const cur = latestSaveRef.current;
+      const syncSecret = ensureOrSyncSecret(cur.syncSecret);
+      const clientFp = ensureOrSyncClientFp(cur.clientFingerprint);
+      const localPayload = buildCloudSavePayload(cur);
+
+      const svc = await import('./services/communityService');
+      const res = await svc.syncCloudSave({
+        syncSecret,
+        clientId: clientFp,
+        displayName: cur.displayName || svc.getSavedPlayerNickname() || undefined,
+        savePayload: localPayload,
+        push: false,
+      });
+
+      if (!res) {
+        cloudReadyRef.current = true;
+        return;
+      }
+
+      lastPullTimeRef.current = Date.now();
+      const adoptedFp = ensureOrSyncClientFp(res.clientId || clientFp);
+
+      const remoteCanonicalJson = JSON.stringify(
+        buildCloudSavePayload({
+          ...DEFAULT_SAVE_STATE,
+          ...(res.savePayload ?? {}),
+        })
+      );
+      lastCloudJsonRef.current = remoteCanonicalJson;
+      cloudReadyRef.current = true;
+
+      setSaveState((prev) => {
+        const merged = mergeSaveStates(prev, res.savePayload);
+        return {
+          ...merged,
+          syncSecret,
+          clientFingerprint: adoptedFp,
+          deviceLinkCode: res.linkCode,
+          displayName:
+            res.displayName ||
+            merged.displayName ||
+            svc.getSavedPlayerNickname() ||
+            undefined,
+        };
+      });
+    } catch {
+      // Offline or transient error: keep local progress intact and allow future pushes
+      cloudReadyRef.current = true;
+    }
+  }, []);
+
   useEffect(() => {
     loadSaveState().then((st) => {
       // One-time reset of all Torus puzzles after upgrading them to full 2-axis (X + Y) wrapping
@@ -90,10 +153,14 @@ export const App: React.FC = () => {
         seenTutorials: nextSeen,
         progressByLevel: nextProgress,
       };
+      latestSaveRef.current = updated;
       setSaveState(updated);
       soundFX.enabled = updated.soundEnabled;
       document.documentElement.classList.toggle('dark', updated.theme === 'dark');
       setLoaded(true);
+
+      // Pull & merge cloud save across linked devices right after initial render
+      void pullAndMergeCloudSave();
 
       // One-time off-thread difficulty calibration for legacy saved custom levels
       if (needsCustomCalibration) {
@@ -112,13 +179,13 @@ export const App: React.FC = () => {
         });
       }
     });
-  }, []);
+  }, [pullAndMergeCloudSave]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [screen.view]);
 
-  // Warm secondary screens + Community Vault snapshot in background right after Hub paint
+  // Warm secondary screens + sync on reconnect / tab focus
   useEffect(() => {
     if (!loaded) return;
     const prefetch = () => {
@@ -131,6 +198,7 @@ export const App: React.FC = () => {
         .catch(() => {});
     };
     const onReconnect = () => {
+      void pullAndMergeCloudSave();
       import('./services/communityService')
         .then((m) => {
           void m.flushPendingCommunityClears().catch(() => {});
@@ -138,30 +206,93 @@ export const App: React.FC = () => {
         })
         .catch(() => {});
     };
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastPullTimeRef.current >= 6000
+      ) {
+        void pullAndMergeCloudSave();
+      } else if (
+        document.visibilityState === 'hidden' &&
+        cloudReadyRef.current
+      ) {
+        const cur = latestSaveRef.current;
+        const payload = buildCloudSavePayload(cur);
+        const json = JSON.stringify(payload);
+        if (json !== lastCloudJsonRef.current && cur.syncSecret) {
+          lastCloudJsonRef.current = json;
+          import('./services/communityService')
+            .then((svc) =>
+              svc.syncCloudSave({
+                syncSecret: cur.syncSecret!,
+                clientId: cur.clientFingerprint,
+                displayName: cur.displayName,
+                savePayload: payload,
+                push: true,
+              })
+            )
+            .catch(() => {});
+        }
+      }
+    };
     window.addEventListener('online', onReconnect);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const t = setTimeout(prefetch, 120);
     return () => {
       clearTimeout(t);
       window.removeEventListener('online', onReconnect);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [loaded]);
-
-  const latestSaveRef = React.useRef<EligramSaveState>(saveState);
-  latestSaveRef.current = saveState;
+  }, [loaded, pullAndMergeCloudSave]);
 
   useEffect(() => {
     if (!loaded) return;
     soundFX.enabled = saveState.soundEnabled;
     document.documentElement.classList.toggle('dark', saveState.theme === 'dark');
-    const t = setTimeout(() => {
-      persistSaveState(saveState);
+    const diskTimer = setTimeout(() => {
+      void persistSaveState(saveState);
     }, 300);
-    return () => clearTimeout(t);
+
+    const cloudTimer = setTimeout(() => {
+      if (!cloudReadyRef.current) return;
+      const syncSecret = ensureOrSyncSecret(saveState.syncSecret);
+      const payload = buildCloudSavePayload(saveState);
+      const json = JSON.stringify(payload);
+      if (json === lastCloudJsonRef.current) return;
+
+      lastCloudJsonRef.current = json;
+      import('./services/communityService')
+        .then(async (svc) => {
+          const res = await svc.syncCloudSave({
+            syncSecret,
+            clientId: saveState.clientFingerprint,
+            displayName: saveState.displayName,
+            savePayload: payload,
+            push: true,
+          });
+          if (res && !saveState.deviceLinkCode) {
+            setSaveState((prev) =>
+              prev.deviceLinkCode
+                ? prev
+                : { ...prev, deviceLinkCode: res.linkCode }
+            );
+          }
+        })
+        .catch(() => {
+          // Allow retry on next state change or reconnect
+          lastCloudJsonRef.current = '';
+        });
+    }, 1200);
+
+    return () => {
+      clearTimeout(diskTimer);
+      clearTimeout(cloudTimer);
+    };
   }, [saveState, loaded]);
 
   useEffect(() => {
     const flushDisk = () => {
-      if (loaded) persistSaveState(latestSaveRef.current);
+      if (loaded) void persistSaveState(latestSaveRef.current);
     };
     window.addEventListener('beforeunload', flushDisk);
     return () => window.removeEventListener('beforeunload', flushDisk);
@@ -213,6 +344,57 @@ export const App: React.FC = () => {
           : [...cur, levelDbId],
       };
     });
+  }, []);
+
+  const handleClaimDeviceLinkCode = useCallback(async (code: string) => {
+    const svc = await import('./services/communityService');
+    const claimed = await svc.claimDeviceLinkCode(code);
+    const syncedSecret = ensureOrSyncSecret(claimed.syncSecret);
+    const syncedFp = ensureOrSyncClientFp(claimed.clientId);
+
+    const merged = mergeSaveStates(latestSaveRef.current, claimed.savePayload);
+    const nextState: EligramSaveState = {
+      ...merged,
+      syncSecret: syncedSecret,
+      clientFingerprint: syncedFp,
+      deviceLinkCode: claimed.linkCode,
+      displayName:
+        claimed.displayName ||
+        merged.displayName ||
+        svc.getSavedPlayerNickname() ||
+        undefined,
+    };
+
+    const mergedPayload = buildCloudSavePayload(nextState);
+    lastCloudJsonRef.current = JSON.stringify(mergedPayload);
+    latestSaveRef.current = nextState;
+    setSaveState(nextState);
+    await persistSaveState(nextState);
+
+    // Push merged solves back so both devices immediately reflect the union of progress
+    void svc
+      .syncCloudSave({
+        syncSecret: syncedSecret,
+        clientId: syncedFp,
+        displayName: nextState.displayName,
+        savePayload: mergedPayload,
+        push: true,
+      })
+      .catch(() => {});
+
+    return claimed.linkCode;
+  }, []);
+
+  const handleRenameUsername = useCallback(async (newName: string) => {
+    const svc = await import('./services/communityService');
+    const res = await svc.updateMyDisplayName(
+      newName,
+      latestSaveRef.current.syncSecret
+    );
+    setSaveState((prev) => ({
+      ...prev,
+      displayName: res.displayName,
+    }));
   }, []);
 
   const handleSaveCustomLevel = (
@@ -307,6 +489,7 @@ export const App: React.FC = () => {
         <CommunityVault
           saveState={saveState}
           onToggleBookmark={handleToggleBookmark}
+          onRenameUsername={handleRenameUsername}
           onPlayCommunityLevel={(record) =>
             setScreen({
               view: 'play',
@@ -435,9 +618,13 @@ export const App: React.FC = () => {
           <SaveSyncModal
             saveState={saveState}
             onRestoreSaveState={(next) => {
+              lastCloudJsonRef.current = '';
               setSaveState(next);
+              void pullAndMergeCloudSave();
               setShowSaveSync(false);
             }}
+            onClaimDeviceLinkCode={handleClaimDeviceLinkCode}
+            onRenameUsername={handleRenameUsername}
             onImportGiftLevels={(lvls) => {
               handleImportGiftLevels(lvls);
             }}

@@ -183,10 +183,12 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
               <button
                 onClick={onOpenSaveSync}
                 className="inline-flex items-center justify-center gap-1.5 p-2 lg:px-3 lg:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
-                title="Backup Save or Import .eligram Gift Pack"
+                title="Cloud Device Sync, Change Username, or Import .eligram Gift Pack"
               >
-                <CloudUpload className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-                <span className="hidden lg:inline">Save / Import</span>
+                <CloudUpload className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-[var(--accent-primary)]" />
+                <span className="hidden lg:inline max-w-[130px] truncate">
+                  {saveState.displayName ? `@${saveState.displayName}` : 'Sync / Profile'}
+                </span>
               </button>
 
               <button

@@ -19,6 +19,9 @@ interface SquareTorusBoardProps {
   activeTool: 1 | 2;
   panOffset: { r: number; c: number };
   zoom: number;
+  panMode?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintFocusCages: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
@@ -71,6 +74,9 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   activeTool,
   panOffset,
   zoom,
+  panMode = false,
+  viewportWidth,
+  viewportHeight,
   hintFocusLines,
   hintFocusCages,
   hintPreviewCells,
@@ -102,10 +108,12 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     visited: Set<number>;
   } | null>(null);
 
-  // Base cell pixel size scaled cleanly by grid dimension + zoom
+  // Canonical SVG coordinate cell size (kept crisp & proportional; zoom/fit scales the SVG viewport cleanly!)
   const maxDim = Math.max(W, H);
-  const baseSize = maxDim <= 8 ? 42 : maxDim <= 12 ? 34 : maxDim <= 16 ? 28 : maxDim <= 20 ? 24 : 21;
-  const S = Math.round(baseSize * zoom);
+  const S =
+    maxDim <= 8 ? 40 : maxDim <= 12 ? 34 : maxDim <= 16 ? 30 : maxDim <= 20 ? 28 : 26;
+  const clueFontSize =
+    maxDim <= 8 ? 14.5 : maxDim <= 12 ? 13.5 : maxDim <= 16 ? 12.5 : 12;
 
   const rowLinesByR = useMemo(() => {
     const map = new Map<number, LineConstraint>();
@@ -174,6 +182,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     vc: number,
     e: React.PointerEvent<SVGGElement>
   ) => {
+    if (panMode) return;
     e.preventDefault();
     const { idx } = visualToReal(vr, vc);
     const cur = (cells[idx] ?? 0) as CellVal;
@@ -196,6 +205,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     vc: number,
     e: { clientX: number; clientY: number; shiftKey?: boolean }
   ) => {
+    if (panMode) return;
     const { r, c } = visualToReal(vr, vc);
     setHoverRC((prev) =>
       prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
@@ -261,19 +271,27 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     }
   };
 
+  const tokenSlotWidth = (tok: string) =>
+    tok.length <= 1
+      ? Math.round(S * 0.66)
+      : tok.length === 2
+      ? Math.round(S * 0.9)
+      : Math.round(S * 1.15);
+  const tokenGap = 2;
+
   // Compute dynamic clue gutter dimensions (completely outside any Torus ghost halo!)
   const maxRowWidthPx = useMemo(() => {
-    let maxPx = 44;
+    let maxPx = Math.round(S * 1.2);
     rowLinesByR.forEach((l) => {
       const { cyclic, items } = getLineClueItems(l);
       let w = cyclic ? 16 : 0;
       items.forEach((tok) => {
-        w += Math.max(15, tok.length * 8 + 6) + 3;
+        w += tokenSlotWidth(tok) + tokenGap;
       });
       maxPx = Math.max(maxPx, w);
     });
     return maxPx;
-  }, [rowLinesByR]);
+  }, [rowLinesByR, S]);
 
   const maxColTokens = useMemo(() => {
     let m = 2;
@@ -284,15 +302,24 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     return m;
   }, [colLinesByC]);
 
-  const colLineStep = S < 23 ? 13 : 15;
-  // Extra reserved space on far-left (26px) and top (26px) so Cozy Glow dots NEVER touch clue text
-  const leftGutter = Math.round(Math.max(92, maxRowWidthPx + 36));
-  const topGutter = Math.round(Math.max(76, maxColTokens * colLineStep + 30));
+  const colLineStep = Math.round(S * 0.62);
+  const leftGutter = Math.round(Math.max(54, 16 + maxRowWidthPx + 8));
+  const topGutter = Math.round(
+    Math.max(52, 16 + maxColTokens * colLineStep + 8)
+  );
 
   const totalVisCols = W + 2 * ghostPadX;
   const totalVisRows = H + 2 * ghostPadY;
-  const svgW = leftGutter + totalVisCols * S + 16;
-  const svgH = topGutter + totalVisRows * S + 16;
+  const svgW = leftGutter + totalVisCols * S + 8;
+  const svgH = topGutter + totalVisRows * S + 8;
+
+  // Automatically scale down to fit available screen width & height at zoom=1 (including all clue numbers!)
+  const fitScale =
+    viewportWidth && viewportHeight && viewportWidth > 0 && viewportHeight > 0
+      ? Math.min(1, viewportWidth / svgW, viewportHeight / svgH)
+      : 1;
+  const renderW = Math.max(140, Math.round(svgW * fitScale * zoom));
+  const renderH = Math.max(140, Math.round(svgH * fitScale * zoom));
 
   // Note: leftmost ghost cell sits at x = gridOriginX - ghostPadX*S = leftGutter,
   // so clues always occupy [0 .. leftGutter] and [0 .. topGutter] cleanly!
@@ -326,17 +353,17 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       if (!line) continue;
       const { cyclic, items } = getLineClueItems(line);
       const slots: { tok: string; ti: number; x: number; w: number }[] = [];
-      let cursorRight = leftGutter - 10;
+      let cursorRight = leftGutter - 8;
       for (let ti = items.length - 1; ti >= 0; ti--) {
         const tok = items[ti];
-        const w = Math.max(15, tok.length * 8 + 6);
+        const w = tokenSlotWidth(tok);
         slots.unshift({ tok, ti, x: cursorRight - w, w });
-        cursorRight -= w + 3;
+        cursorRight -= w + tokenGap;
       }
-      res.push({ vr, r, line, cyclic, prefixX: cursorRight - 4, slots });
+      res.push({ vr, r, line, cyclic, prefixX: cursorRight - 3, slots });
     }
     return res;
-  }, [H, panOffset.r, rowLinesByR, leftGutter]);
+  }, [H, panOffset.r, rowLinesByR, leftGutter, S]);
 
   const colClueLayouts = useMemo(() => {
     const res: {
@@ -394,9 +421,12 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
 
   return (
     <div
-      className="relative inline-block select-none touch-none"
+      className={`relative inline-block select-none ${
+        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+      }`}
       onPointerMove={(e) => {
-        if (e.pointerType === 'mouse' || !dragRef.current?.active) return;
+        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
+          return;
         const hit = document
           .elementFromPoint(e.clientX, e.clientY)
           ?.closest('[data-vr]');
@@ -415,10 +445,10 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       }}
     >
       <svg
-        width={svgW}
-        height={svgH}
+        width={renderW}
+        height={renderH}
         viewBox={`0 0 ${svgW} ${svgH}`}
-        className="overflow-visible"
+        className="block"
       >
         {/* Row Clues (each token individually clickable to cross out!) */}
         {rowClueLayouts.map(({ vr, r, line, cyclic, prefixX, slots }) => {
@@ -429,15 +459,16 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
+          const hasBg = isHintFocus || isPlayable || isHover;
 
           return (
             <g key={line.id}>
               <rect
-                x={4}
+                x={2}
                 y={y + 1}
-                width={leftGutter - 10}
+                width={leftGutter - 6}
                 height={S - 2}
-                rx={5}
+                rx={4}
                 fill={
                   isHintFocus
                     ? 'var(--accent-amber)'
@@ -445,25 +476,38 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                     ? 'var(--accent-glow)'
                     : isHover
                     ? 'var(--accent-primary)'
+                    : vr % 2 === 1
+                    ? 'var(--ink-primary)'
                     : 'transparent'
                 }
-                fillOpacity={isHintFocus ? 0.22 : isPlayable ? 0.15 : isHover ? 0.1 : 0}
+                fillOpacity={
+                  isHintFocus
+                    ? 0.22
+                    : isPlayable
+                    ? 0.15
+                    : isHover
+                    ? 0.11
+                    : vr % 2 === 1
+                    ? 0.025
+                    : 0
+                }
               />
               {isPlayable && (
                 <circle
-                  cx={12}
+                  cx={9}
                   cy={y + S / 2}
-                  r={3}
+                  r={2.8}
                   fill="var(--accent-glow)"
                 />
               )}
               {cyclic && (
                 <text
                   x={prefixX}
-                  y={y + S / 2 + 4}
+                  y={y + S / 2}
                   textAnchor="end"
-                  fontSize={S < 23 ? 11 : 12}
-                  fontFamily="JetBrains Mono, monospace"
+                  dominantBaseline="central"
+                  fontSize={clueFontSize - 1}
+                  fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
                   fontWeight={600}
                   fill={
                     isHintFocus
@@ -487,6 +531,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                     key={ti}
                     className="cursor-pointer"
                     onClick={(e) => {
+                      if (panMode) return;
                       e.stopPropagation();
                       onToggleClueStrike(`${line.id}:${ti}`);
                     }}
@@ -496,16 +541,17 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                       y={y + 1}
                       width={sw}
                       height={S - 2}
-                      rx={4}
+                      rx={3}
                       fill="transparent"
                     />
                     <text
                       x={sx + sw / 2}
-                      y={y + S / 2 + 4}
+                      y={y + S / 2}
                       textAnchor="middle"
-                      fontSize={S < 23 ? 11 : 12.5}
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight={isPlayable || isHover || isHintFocus ? 700 : 500}
+                      dominantBaseline="central"
+                      fontSize={clueFontSize}
+                      fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+                      fontWeight={hasBg ? 700 : 600}
                       fill={
                         isHintFocus
                           ? 'var(--accent-amber)'
@@ -536,15 +582,16 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
           const isHintFocus = hintFocusLines.has(line.id);
           const lineAutoSat =
             assistProfile !== 'pure' && satisfiedLines.has(line.id);
+          const hasBg = isHintFocus || isPlayable || isHover;
 
           return (
             <g key={line.id}>
               <rect
                 x={x + 1}
-                y={4}
+                y={2}
                 width={S - 2}
-                height={topGutter - 10}
-                rx={5}
+                height={topGutter - 6}
+                rx={4}
                 fill={
                   isHintFocus
                     ? 'var(--accent-amber)'
@@ -552,25 +599,38 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                     ? 'var(--accent-glow)'
                     : isHover
                     ? 'var(--accent-primary)'
+                    : vc % 2 === 1
+                    ? 'var(--ink-primary)'
                     : 'transparent'
                 }
-                fillOpacity={isHintFocus ? 0.22 : isPlayable ? 0.15 : isHover ? 0.1 : 0}
+                fillOpacity={
+                  isHintFocus
+                    ? 0.22
+                    : isPlayable
+                    ? 0.15
+                    : isHover
+                    ? 0.11
+                    : vc % 2 === 1
+                    ? 0.025
+                    : 0
+                }
               />
               {isPlayable && (
                 <circle
                   cx={x + S / 2}
-                  cy={11}
-                  r={3}
+                  cy={9}
+                  r={2.8}
                   fill="var(--accent-glow)"
                 />
               )}
               {cyclic && (
                 <text
                   x={x + S / 2}
-                  y={topGutter - 12 - (totalRows - 1) * colLineStep}
+                  y={topGutter - 8 - (totalRows - 0.5) * colLineStep}
                   textAnchor="middle"
-                  fontSize={S < 23 ? 11 : 12}
-                  fontFamily="JetBrains Mono, monospace"
+                  dominantBaseline="central"
+                  fontSize={clueFontSize - 1}
+                  fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
                   fontWeight={600}
                   fill={
                     isHintFocus
@@ -587,8 +647,8 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
               {items.map((tok, ti) => {
                 const ty =
                   topGutter -
-                  12 -
-                  (items.length - 1 - ti) * colLineStep;
+                  8 -
+                  (items.length - 0.5 - ti) * colLineStep;
                 const isStruck =
                   manualStrikes.has(`${line.id}:${ti}`) ||
                   manualStrikes.has(line.id);
@@ -598,13 +658,14 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                     key={ti}
                     className="cursor-pointer"
                     onClick={(e) => {
+                      if (panMode) return;
                       e.stopPropagation();
                       onToggleClueStrike(`${line.id}:${ti}`);
                     }}
                   >
                     <rect
                       x={x + 1}
-                      y={ty - colLineStep + 3}
+                      y={ty - colLineStep / 2}
                       width={S - 2}
                       height={colLineStep}
                       rx={3}
@@ -614,9 +675,10 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                       x={x + S / 2}
                       y={ty}
                       textAnchor="middle"
-                      fontSize={S < 23 ? 11 : 12.5}
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight={isPlayable || isHover || isHintFocus ? 700 : 500}
+                      dominantBaseline="central"
+                      fontSize={clueFontSize}
+                      fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+                      fontWeight={hasBg ? 700 : 600}
                       fill={
                         isHintFocus
                           ? 'var(--accent-amber)'
@@ -895,15 +957,25 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
               const c5 = (i + 1) * 5;
               const x = gridOriginX + c5 * S;
               return (
-                <line
-                  key={`maj_c_${c5}`}
-                  x1={x}
-                  y1={gridOriginY}
-                  x2={x}
-                  y2={gridOriginY + H * S}
-                  stroke="var(--paper-grid-major)"
-                  strokeWidth={1.6}
-                />
+                <g key={`maj_c_${c5}`}>
+                  <line
+                    x1={x}
+                    y1={4}
+                    x2={x}
+                    y2={topGutter}
+                    stroke="var(--paper-grid-major)"
+                    strokeWidth={1}
+                    strokeOpacity={0.55}
+                  />
+                  <line
+                    x1={x}
+                    y1={gridOriginY}
+                    x2={x}
+                    y2={gridOriginY + H * S}
+                    stroke="var(--paper-grid-major)"
+                    strokeWidth={1.6}
+                  />
+                </g>
               );
             })}
           {!isTorus &&
@@ -911,15 +983,25 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
               const r5 = (i + 1) * 5;
               const y = gridOriginY + r5 * S;
               return (
-                <line
-                  key={`maj_r_${r5}`}
-                  x1={gridOriginX}
-                  y1={y}
-                  x2={gridOriginX + W * S}
-                  y2={y}
-                  stroke="var(--paper-grid-major)"
-                  strokeWidth={1.6}
-                />
+                <g key={`maj_r_${r5}`}>
+                  <line
+                    x1={4}
+                    y1={y}
+                    x2={leftGutter}
+                    y2={y}
+                    stroke="var(--paper-grid-major)"
+                    strokeWidth={1}
+                    strokeOpacity={0.55}
+                  />
+                  <line
+                    x1={gridOriginX}
+                    y1={y}
+                    x2={gridOriginX + W * S}
+                    y2={y}
+                    stroke="var(--paper-grid-major)"
+                    strokeWidth={1.6}
+                  />
+                </g>
               );
             })}
 

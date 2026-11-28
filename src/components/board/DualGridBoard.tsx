@@ -16,6 +16,9 @@ interface DualGridBoardProps {
   manualStrikes: Set<string>;
   activeTool: 1 | 2;
   zoom: number;
+  panMode?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
   onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
@@ -30,6 +33,9 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   manualStrikes,
   activeTool,
   zoom,
+  panMode = false,
+  viewportWidth,
+  viewportHeight,
   hintFocusLines,
   hintPreviewCells,
   onApplyCells,
@@ -59,7 +65,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     visited: Set<number>;
   } | null>(null);
 
-  const S = Math.round((Math.max(W, H) <= 8 ? 34 : 28) * zoom);
+  const S = Math.max(W, H) <= 8 ? 34 : 28;
 
   const lineMap = useMemo(() => {
     const m = new Map<string, LineConstraint>();
@@ -82,6 +88,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     c: number,
     e: React.PointerEvent
   ) => {
+    if (panMode) return;
     e.preventDefault();
     const idx = (grid === 'A' ? 0 : N) + r * W + c;
     const cur = (cells[idx] ?? 0) as CellVal;
@@ -99,6 +106,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   };
 
   const moveDrag = (grid: 'A' | 'B', r: number, c: number) => {
+    if (panMode) return;
     setHoverRC((prev) => (prev && prev.r === r && prev.c === c ? prev : { r, c }));
     const st = dragRef.current;
     if (!st || !st.active || st.grid !== grid) return;
@@ -235,6 +243,16 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     const partnerOffset = grid === 'A' ? N : 0;
     const { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts } =
       subGridLayouts[grid];
+    const availW = viewportWidth
+      ? Math.max(140, !onionMode && viewportWidth >= 640 ? (viewportWidth - 64) / 2 : viewportWidth - 16)
+      : 0;
+    const availH = viewportHeight ? Math.max(140, viewportHeight - 64) : 0;
+    const fitScale =
+      availW > 0 && availH > 0
+        ? Math.min(1, availW / gw, availH / gh)
+        : 1;
+    const renderGW = Math.max(120, Math.round(gw * fitScale * zoom));
+    const renderGH = Math.max(120, Math.round(gh * fitScale * zoom));
 
     return (
       <div className="flex flex-col items-center">
@@ -249,7 +267,12 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
             Grid {grid} {grid === 'A' ? '(Sun / Fore)' : '(Moon / Rear)'}
           </span>
         </div>
-        <svg width={gw} height={gh} viewBox={`0 0 ${gw} ${gh}`}>
+        <svg
+          width={renderGW}
+          height={renderGH}
+          viewBox={`0 0 ${gw} ${gh}`}
+          className="block"
+        >
           {/* Row clues if present (each token individually clickable!) */}
           {rowLayouts.map(({ r, line, slots }) => {
             const y = topGutter + r * S;
@@ -309,10 +332,11 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                       />
                       <text
                         x={sx + sw / 2}
-                        y={y + S / 2 + 4}
+                        y={y + S / 2}
                         textAnchor="middle"
+                        dominantBaseline="central"
                         fontSize={12}
-                        fontFamily="JetBrains Mono, monospace"
+                        fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
                         fontWeight={isPlay || hoverRC?.r === r || isHint ? 700 : 500}
                         fill={
                           isHint
@@ -368,7 +392,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   />
                 )}
                 {items.map((tok, ti) => {
-                  const ty = topGutter - 10 - (items.length - 1 - ti) * 14;
+                  const ty = topGutter - 8 - (items.length - 0.5 - ti) * 14;
                   const isStruck =
                     manualStrikes.has(`${line.id}:${ti}`) ||
                     manualStrikes.has(line.id);
@@ -378,13 +402,14 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                       key={ti}
                       className="cursor-pointer"
                       onClick={(e) => {
+                        if (panMode) return;
                         e.stopPropagation();
                         onToggleClueStrike(`${line.id}:${ti}`);
                       }}
                     >
                       <rect
                         x={x + 1}
-                        y={ty - 11}
+                        y={ty - 7}
                         width={S - 2}
                         height={14}
                         fill="transparent"
@@ -393,8 +418,9 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                         x={x + S / 2}
                         y={ty}
                         textAnchor="middle"
-                        fontSize={11.5}
-                        fontFamily="JetBrains Mono, monospace"
+                        dominantBaseline="central"
+                        fontSize={12}
+                        fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
                         fontWeight={isPlay || hoverRC?.c === c || isHint ? 700 : 500}
                         fill={
                           isHint
@@ -542,9 +568,12 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
   return (
     <div
-      className="flex flex-col items-center gap-3 select-none touch-none"
+      className={`flex flex-col items-center gap-3 select-none ${
+        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+      }`}
       onPointerMove={(e) => {
-        if (e.pointerType === 'mouse' || !dragRef.current?.active) return;
+        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
+          return;
         const hit = document
           .elementFromPoint(e.clientX, e.clientY)
           ?.closest('[data-dual-grid]');

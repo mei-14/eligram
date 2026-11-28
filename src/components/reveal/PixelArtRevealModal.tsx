@@ -9,10 +9,12 @@ import {
   getLevelParSeconds,
 } from '../../utils/mastery';
 import {
-  fetchLevelLeaderboard,
+  fetchLevelLeaderboardWithRank,
   getCachedLeaderboard,
+  getCachedMyLeaderboardRank,
   getSavedPlayerNickname,
   LeaderboardEntry,
+  PersonalLeaderboardRank,
   submitCommunityClear,
   toggleCommunityLike,
 } from '../../services/communityService';
@@ -86,6 +88,9 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     comm && !isUnverifiedCommunity ? getCachedLeaderboard(comm.dbId) ?? [] : []
   );
+  const [myRank, setMyRank] = useState<PersonalLeaderboardRank | null>(() =>
+    comm && !isUnverifiedCommunity ? getCachedMyLeaderboardRank(comm.dbId) : null
+  );
 
   const [socialTab, setSocialTab] = useState<'leaderboard' | 'comments'>(
     isUnverifiedCommunity ? 'comments' : 'leaderboard'
@@ -96,10 +101,11 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
 
   useEffect(() => {
     if (!comm || isUnverifiedCommunity) return;
-    fetchLevelLeaderboard(comm.dbId)
-      .then((rows) => {
-        setLeaderboard(rows);
-        if (rows.some((r) => r.isMe)) setScorePosted(true);
+    fetchLevelLeaderboardWithRank(comm.dbId)
+      .then((res) => {
+        setLeaderboard(res.entries);
+        setMyRank(res.myRank);
+        if (res.myRank || res.entries.some((r) => r.isMe)) setScorePosted(true);
       })
       .catch(() => {});
   }, [comm?.dbId, isUnverifiedCommunity]);
@@ -136,8 +142,9 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
         incrementClear: false,
       });
       setScorePosted(true);
-      const updated = await fetchLevelLeaderboard(comm.dbId);
-      setLeaderboard(updated);
+      const updated = await fetchLevelLeaderboardWithRank(comm.dbId);
+      setLeaderboard(updated.entries);
+      setMyRank(updated.myRank);
     } catch (err) {
       setScoreError(err instanceof Error ? err.message : 'Failed to post time.');
     } finally {
@@ -345,7 +352,11 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                   <>
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                        0-Hint Speed Rankings
+                        {myRank
+                          ? `Your Rank: #${myRank.rank} of ${myRank.totalEntries} (${formatClock(
+                              myRank.clearSeconds
+                            )})`
+                          : '0-Hint Speed Rankings'}
                       </span>
                       {scorePosted && (
                         <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5">

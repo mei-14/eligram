@@ -4,12 +4,25 @@ import {
   decodePortableSaveCode,
   encodePortableSaveCode,
 } from '../../storage/saveStore';
+import { getSavedPlayerNickname } from '../../services/communityService';
 import { parseGiftPack } from '../../crypto/giftVault';
-import { X, Copy, Check, Download, Upload, Gift } from 'lucide-react';
+import {
+  X,
+  Copy,
+  Check,
+  Download,
+  Upload,
+  Gift,
+  Smartphone,
+  User,
+  RefreshCw,
+} from 'lucide-react';
 
 interface SaveSyncModalProps {
   saveState: EligramSaveState;
   onRestoreSaveState: (next: EligramSaveState) => void;
+  onClaimDeviceLinkCode: (code: string) => Promise<string>;
+  onRenameUsername: (newName: string) => Promise<void>;
   onImportGiftLevels: (levels: EligramLevel[], packTitle: string) => void;
   onClose: () => void;
 }
@@ -17,21 +30,91 @@ interface SaveSyncModalProps {
 export const SaveSyncModal: React.FC<SaveSyncModalProps> = ({
   saveState,
   onRestoreSaveState,
+  onClaimDeviceLinkCode,
+  onRenameUsername,
   onImportGiftLevels,
   onClose,
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [nameInput, setNameInput] = useState(
+    () => saveState.displayName || getSavedPlayerNickname()
+  );
+  const [savingName, setSavingName] = useState(false);
+
+  const [copiedLinkCode, setCopiedLinkCode] = useState(false);
+  const [linkInput, setLinkInput] = useState('');
+  const [linkingDevice, setLinkingDevice] = useState(false);
+
+  const [copiedBackup, setCopiedBackup] = useState(false);
   const [pasteCode, setPasteCode] = useState('');
+  const [showOfflineTools, setShowOfflineTools] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(
     null
   );
 
   const syncCode = encodePortableSaveCode(saveState);
+  const linkCode = saveState.deviceLinkCode;
 
-  const handleCopy = async () => {
+  const handleSaveUsername = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = nameInput.trim();
+    if (trimmed.length < 2 || trimmed.length > 24) {
+      setFeedback({
+        ok: false,
+        msg: 'Username must be between 2 and 24 characters.',
+      });
+      return;
+    }
+    setSavingName(true);
+    setFeedback(null);
+    try {
+      await onRenameUsername(trimmed);
+      setFeedback({
+        ok: true,
+        msg: `Username updated to @${trimmed} across your puzzles, leaderboards, and comments!`,
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Could not update username.',
+      });
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleCopyLinkCode = async () => {
+    if (!linkCode) return;
+    await navigator.clipboard.writeText(linkCode);
+    setCopiedLinkCode(true);
+    setTimeout(() => setCopiedLinkCode(false), 2500);
+  };
+
+  const handleLinkDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkInput.trim()) return;
+    setLinkingDevice(true);
+    setFeedback(null);
+    try {
+      const code = await onClaimDeviceLinkCode(linkInput.trim());
+      setLinkInput('');
+      setFeedback({
+        ok: true,
+        msg: `Linked to ${code}! Campaign clears, custom puzzles, and creator access now sync automatically.`,
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Could not link device.',
+      });
+    } finally {
+      setLinkingDevice(false);
+    }
+  };
+
+  const handleCopyBackup = async () => {
     await navigator.clipboard.writeText(syncCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    setCopiedBackup(true);
+    setTimeout(() => setCopiedBackup(false), 2500);
   };
 
   const handleDownloadSave = () => {
@@ -50,7 +133,11 @@ export const SaveSyncModal: React.FC<SaveSyncModalProps> = ({
     try {
       const decoded = decodePortableSaveCode(pasteCode);
       onRestoreSaveState(decoded);
-      setFeedback({ ok: true, msg: 'Progress restored successfully!' });
+      setPasteCode('');
+      setFeedback({
+        ok: true,
+        msg: 'Progress restored and devices linked automatically!',
+      });
     } catch (e) {
       setFeedback({
         ok: false,
@@ -91,10 +178,16 @@ export const SaveSyncModal: React.FC<SaveSyncModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
-      <div className="max-w-lg w-full rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-5 space-y-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="max-w-lg w-full my-auto rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold">Save Sync & Gift Pack Import</h2>
+          <h2 className="text-base font-bold">Profile, Cloud Sync & Gift Packs</h2>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-[var(--paper-elevated)]"
@@ -103,34 +196,99 @@ export const SaveSyncModal: React.FC<SaveSyncModalProps> = ({
           </button>
         </div>
 
-        <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-          Your progress auto-saves locally on every move via IndexedDB. Use a backup file
-          or sync code to transfer progress between your phone and computer, or unlock a{' '}
-          <code>.eligram</code> gift pack.
-        </p>
-
-        {/* Export Backup */}
-        <div className="rounded-xl bg-[var(--paper-elevated)] p-3.5 space-y-2">
-          <div className="text-xs font-semibold">Export Current Progress</div>
-          <div className="flex items-center gap-2">
+        {/* 1. Display Name / Change Username */}
+        <form
+          onSubmit={handleSaveUsername}
+          className="rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] p-3.5 space-y-2"
+        >
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+              <User className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              Display Name (@username)
+            </span>
+            <span className="text-[11px] text-[var(--ink-muted)]">
+              Updates puzzles, scores & comments
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              minLength={2}
+              maxLength={24}
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="Choose a display name..."
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs"
+            />
             <button
-              onClick={handleCopy}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-semibold"
+              type="submit"
+              disabled={savingName || nameInput.trim().length < 2}
+              className="px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-40 shrink-0"
             >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied Sync Code!' : 'Copy Sync Code'}
-            </button>
-            <button
-              onClick={handleDownloadSave}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-xs font-semibold"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download .eligram-save
+              {savingName ? 'Saving...' : 'Save Name'}
             </button>
           </div>
+        </form>
+
+        {/* 2. Automatic PC <-> Phone Cloud Sync */}
+        <div className="rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] p-3.5 space-y-3">
+          <div className="space-y-0.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold">
+              <Smartphone className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              Automatic PC ↔ Phone Cloud Sync
+            </div>
+            <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+              Enter your code once on another device — campaign clears, stars, custom
+              puzzles, and creator access will sync automatically from then on.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)]">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
+                This Device’s Link Code
+              </div>
+              <div className="text-sm font-mono font-extrabold tracking-wider text-[var(--accent-primary)]">
+                {linkCode || 'Syncing code...'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyLinkCode}
+              disabled={!linkCode}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 disabled:opacity-40 shrink-0"
+            >
+              {copiedLinkCode ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              {copiedLinkCode ? 'Copied!' : 'Copy'}
+            </button>
+          </div>
+
+          <form onSubmit={handleLinkDevice} className="flex gap-2">
+            <input
+              type="text"
+              value={linkInput}
+              onChange={(e) => setLinkInput(e.target.value.toUpperCase())}
+              placeholder="Enter other device code (ELG-XXXX-XXXX)"
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs font-mono uppercase"
+            />
+            <button
+              type="submit"
+              disabled={linkingDevice || linkInput.trim().length < 8}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] text-white text-xs font-bold hover:opacity-95 disabled:opacity-40 shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${linkingDevice ? 'animate-spin' : ''}`}
+              />
+              {linkingDevice ? 'Linking...' : 'Link Device'}
+            </button>
+          </form>
         </div>
 
-        {/* Import File (.eligram Gift Pack OR .eligram-save) */}
+        {/* 3. Import .eligram Gift Pack */}
         <label className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl border-2 border-dashed border-[var(--accent-primary)] bg-teal-500/5 text-[var(--accent-primary)] text-xs font-bold cursor-pointer hover:bg-teal-500/10 transition">
           <Gift className="w-4 h-4" />
           Import .eligram Gift Pack or .eligram-save File
@@ -142,26 +300,63 @@ export const SaveSyncModal: React.FC<SaveSyncModalProps> = ({
           />
         </label>
 
-        {/* Paste Sync Code */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold">Or Paste Sync Code</div>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={pasteCode}
-              onChange={(e) => setPasteCode(e.target.value)}
-              placeholder="Paste ELIGRAM1:... code here"
-              className="flex-1 px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs font-mono"
-            />
-            <button
-              onClick={handleApplyCode}
-              disabled={!pasteCode.trim()}
-              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] text-white text-xs font-semibold disabled:opacity-40"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Restore
-            </button>
-          </div>
+        {/* 4. Manual Offline Backup Code (Collapsible) */}
+        <div className="pt-1 border-t border-[var(--paper-border)]">
+          <button
+            type="button"
+            onClick={() => setShowOfflineTools((v) => !v)}
+            className="text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition"
+          >
+            {showOfflineTools
+              ? '▾ Hide Offline Backup Code Tools'
+              : '▸ Manual Offline Backup Code / File Export'}
+          </button>
+
+          {showOfflineTools && (
+            <div className="mt-2.5 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyBackup}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-semibold"
+                >
+                  {copiedBackup ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedBackup ? 'Copied Backup Code!' : 'Copy ELIGRAM1 Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSave}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-elevated)] text-xs font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download .eligram-save
+                </button>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={pasteCode}
+                  onChange={(e) => setPasteCode(e.target.value)}
+                  placeholder="Paste offline ELIGRAM1:... code here"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyCode}
+                  disabled={!pasteCode.trim()}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] text-white text-xs font-semibold disabled:opacity-40 shrink-0"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Restore
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {feedback && (

@@ -18,6 +18,9 @@ interface HexBoardProps {
   manualStrikes: Set<string>;
   activeTool: 1 | 2;
   zoom: number;
+  panMode?: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
   onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
@@ -49,6 +52,9 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   manualStrikes,
   activeTool,
   zoom,
+  panMode = false,
+  viewportWidth,
+  viewportHeight,
   hintFocusLines,
   hintPreviewCells,
   onApplyCells,
@@ -77,16 +83,21 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     return m;
   }, [level.lines]);
 
-  const hexR = Math.round(
-    (radius <= 3 ? 29 : radius <= 4 ? 25 : radius <= 5 ? 21 : 18) * zoom
-  );
+  const hexR = radius <= 3 ? 29 : radius <= 4 ? 25 : radius <= 5 ? 22 : 19;
   const beadStep = Math.max(14, Math.round(hexR * 0.62));
-  const clueMargin = Math.round(hexR * 1.6 + maxBeadCount * beadStep + 26);
+  const clueMargin = Math.round(hexR * 1.6 + maxBeadCount * beadStep + 22);
 
   const gridHalfW = hexR * Math.sqrt(3) * (lim + 0.6);
   const gridHalfH = hexR * 1.5 * lim + hexR;
   const svgW = Math.round((gridHalfW + clueMargin) * 2);
   const svgH = Math.round((gridHalfH + clueMargin) * 2);
+  const availH = viewportHeight ? Math.max(140, viewportHeight - 48) : 0;
+  const fitScale =
+    viewportWidth && availH && viewportWidth > 0
+      ? Math.min(1, viewportWidth / svgW, availH / svgH)
+      : 1;
+  const renderW = Math.max(160, Math.round(svgW * fitScale * zoom));
+  const renderH = Math.max(160, Math.round(svgH * fitScale * zoom));
   const cx0 = svgW / 2 + 12;
   const cy0 = svgH / 2;
 
@@ -122,6 +133,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   const activeNW = linesByAxisCoord.get(`hex_q:${focusCoord.q!}`);
 
   const beginHexStroke = (idx: number, e: React.PointerEvent) => {
+    if (panMode) return;
     e.preventDefault();
     setFocusIdx(idx);
     const cur = (cells[idx] ?? 0) as CellVal;
@@ -137,6 +149,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   };
 
   const moveHexStroke = (idx: number) => {
+    if (panMode) return;
     setFocusIdx(idx);
     const st = dragRef.current;
     if (!st || !st.active || st.visited.has(idx)) return;
@@ -321,9 +334,12 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
 
   return (
     <div
-      className="flex flex-col items-center gap-2 select-none touch-none"
+      className={`flex flex-col items-center gap-2 select-none ${
+        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+      }`}
       onPointerMove={(e) => {
-        if (e.pointerType === 'mouse' || !dragRef.current?.active) return;
+        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
+          return;
         const hit = document
           .elementFromPoint(e.clientX, e.clientY)
           ?.closest('[data-hex-idx]');
@@ -347,7 +363,12 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
         </span>
       </div>
 
-      <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`}>
+      <svg
+        width={renderW}
+        height={renderH}
+        viewBox={`0 0 ${svgW} ${svgH}`}
+        className="block"
+      >
         {/* 1. Axis H Clues (Left 2 Perimeter Sides, exact colinear vector (-1, 0)) */}
         {hClueLayouts.map(({ line, r, tickX1, tickX2, cy, beads }) => {
           const isFocus = focusCoord.r === r;
