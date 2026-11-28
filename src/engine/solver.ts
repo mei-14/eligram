@@ -857,7 +857,8 @@ export function solvePuzzle(
   level: EligramLevel,
   initialBoard?: number[],
   maxAllowedTier: 1 | 2 | 3 | 4 | 5 = 5,
-  graphOverride?: TopologyGraph
+  graphOverride?: TopologyGraph,
+  stopAtFirstHint = false
 ): SolverReport {
   const graph = graphOverride ?? buildTopologyGraph(level.topology);
   const N = graph.cellCount;
@@ -945,6 +946,9 @@ export function solvePuzzle(
         if (!ok) {
           return makeResult(false, true, `${line.label} (${formatLineClue(line)})`);
         }
+        if (stopAtFirstHint && firstHint) {
+          return makeResult(false, false);
+        }
         progressed = true;
       }
     }
@@ -968,6 +972,9 @@ export function solvePuzzle(
         );
         if (!ok) {
           return makeResult(false, true, `${line.label} (${formatLineClue(line)})`);
+        }
+        if (stopAtFirstHint && firstHint) {
+          return makeResult(false, false);
         }
         progressed = true;
       }
@@ -1205,14 +1212,17 @@ export function analyzeBoardAssist(
     }
   }
 
-  const report = solvePuzzle(level, playerCells, 5, graph);
+  const hasAnyEmpty = board.some((v) => v === 0);
+  const report = hasAnyEmpty
+    ? solvePuzzle(level, playerCells, 5, graph, true)
+    : undefined;
 
   return {
     playableLineIds,
     playableCageIds,
     satisfiedLineIds,
     satisfiedCageIds,
-    nextHint: report.firstHint,
+    nextHint: report?.firstHint,
     islandsCount,
     violations2x2,
     threats2x2: Array.from(threatsSet),

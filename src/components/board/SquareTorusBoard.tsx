@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -36,6 +36,137 @@ const CAGE_COLORS = [
   'var(--cage-2)',
   'var(--cage-3)',
 ];
+
+interface SquareCellProps {
+  vr: number;
+  vc: number;
+  x: number;
+  y: number;
+  S: number;
+  val: CellVal;
+  isGhost: boolean;
+  inCrosshair: boolean;
+  whatIfLayer: number | undefined;
+  hintPrev: 1 | 2 | undefined;
+  isThreat: boolean;
+  isViol: boolean;
+  onCellDown: (vr: number, vc: number, e: React.PointerEvent<SVGGElement>) => void;
+  onCellEnter: (
+    vr: number,
+    vc: number,
+    e: React.PointerEvent<SVGGElement>
+  ) => void;
+}
+
+const SquareCell = React.memo<SquareCellProps>(
+  ({
+    vr,
+    vc,
+    x,
+    y,
+    S,
+    val,
+    isGhost,
+    inCrosshair,
+    whatIfLayer,
+    hintPrev,
+    isThreat,
+    isViol,
+    onCellDown,
+    onCellEnter,
+  }) => (
+    <g
+      data-vr={vr}
+      data-vc={vc}
+      opacity={isGhost ? 0.34 : 1}
+      onPointerDown={(e) => onCellDown(vr, vc, e)}
+      onPointerEnter={(e) => onCellEnter(vr, vc, e)}
+      className="cursor-pointer"
+    >
+      <rect
+        x={x}
+        y={y}
+        width={S}
+        height={S}
+        fill={
+          val === 1
+            ? whatIfLayer
+              ? 'var(--accent-primary)'
+              : 'var(--ink-primary)'
+            : isViol
+            ? 'var(--accent-warm)'
+            : inCrosshair
+            ? 'var(--paper-elevated)'
+            : 'var(--paper-surface)'
+        }
+        fillOpacity={val !== 1 && isViol ? 0.2 : 1}
+        stroke={isViol ? 'var(--accent-warm)' : 'var(--paper-grid-minor)'}
+        strokeWidth={isViol ? 2 : 1}
+      />
+
+      {val === 2 && (
+        <path
+          d={`M${x + S * 0.28},${y + S * 0.28} L${x + S * 0.72},${
+            y + S * 0.72
+          } M${x + S * 0.72},${y + S * 0.28} L${x + S * 0.28},${
+            y + S * 0.72
+          }`}
+          stroke={whatIfLayer ? 'var(--accent-primary)' : 'var(--ink-muted)'}
+          strokeWidth={S < 24 ? 1.7 : 2.1}
+          strokeLinecap="round"
+        />
+      )}
+
+      {whatIfLayer && (
+        <polygon
+          points={`${x + S - 8},${y + 1} ${x + S - 1},${y + 1} ${
+            x + S - 1
+          },${y + 8}`}
+          fill="var(--accent-amber)"
+        />
+      )}
+
+      {isThreat && (
+        <circle
+          cx={x + S / 2}
+          cy={y + S / 2}
+          r={Math.max(3, S * 0.13)}
+          fill="var(--accent-amber)"
+          opacity={0.82}
+        />
+      )}
+
+      {hintPrev && val === 0 && (
+        <g className="pointer-events-none">
+          <rect
+            x={x + 3.5}
+            y={y + 3.5}
+            width={S - 7}
+            height={S - 7}
+            rx={3}
+            fill={hintPrev === 1 ? 'var(--accent-amber)' : 'transparent'}
+            fillOpacity={0.38}
+            stroke="var(--accent-amber)"
+            strokeWidth={2}
+            strokeDasharray="3,2"
+          />
+          {hintPrev === 2 && (
+            <path
+              d={`M${x + S * 0.3},${y + S * 0.3} L${x + S * 0.7},${
+                y + S * 0.7
+              } M${x + S * 0.7},${y + S * 0.3} L${x + S * 0.3},${
+                y + S * 0.7
+              }`}
+              stroke="var(--accent-amber)"
+              strokeWidth={2.2}
+              strokeLinecap="round"
+            />
+          )}
+        </g>
+      )}
+    </g>
+  )
+);
 
 function getLineClueItems(line: LineConstraint): {
   cyclic: boolean;
@@ -171,97 +302,128 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     return map;
   }, [whatIfStack, cells]);
 
+  const strokeCtxRef = useRef({
+    panMode,
+    cells,
+    activeTool,
+    W,
+    H,
+    panOffset,
+    onApplyCells,
+  });
+  strokeCtxRef.current = {
+    panMode,
+    cells,
+    activeTool,
+    W,
+    H,
+    panOffset,
+    onApplyCells,
+  };
+
   const visualToReal = (vr: number, vc: number) => {
     const r = (((vr + panOffset.r) % H) + H) % H;
     const c = (((vc + panOffset.c) % W) + W) % W;
     return { r, c, idx: r * W + c };
   };
 
-  const beginStroke = (
-    vr: number,
-    vc: number,
-    e: React.PointerEvent<SVGGElement>
-  ) => {
-    if (panMode) return;
-    e.preventDefault();
-    const { idx } = visualToReal(vr, vc);
-    const cur = (cells[idx] ?? 0) as CellVal;
-    const targetState: CellVal = cur === activeTool ? 0 : activeTool;
-    const visited = new Set<number>([idx]);
-    dragRef.current = {
-      active: true,
-      targetState,
-      startVR: vr,
-      startVC: vc,
-      lockedAxis: 'none',
-      visited,
-    };
-    onApplyCells([{ cell: idx, state: targetState }]);
-    setDragRuler({ count: 1, x: e.clientX, y: e.clientY });
-  };
+  const beginStroke = useCallback(
+    (vr: number, vc: number, e: React.PointerEvent<SVGGElement>) => {
+      const ctx = strokeCtxRef.current;
+      if (ctx.panMode) return;
+      e.preventDefault();
+      const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+      const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+      const idx = r * ctx.W + c;
+      const cur = (ctx.cells[idx] ?? 0) as CellVal;
+      const targetState: CellVal = cur === ctx.activeTool ? 0 : ctx.activeTool;
+      const visited = new Set<number>([idx]);
+      dragRef.current = {
+        active: true,
+        targetState,
+        startVR: vr,
+        startVC: vc,
+        lockedAxis: 'none',
+        visited,
+      };
+      ctx.onApplyCells([{ cell: idx, state: targetState }]);
+      setDragRuler({ count: 1, x: e.clientX, y: e.clientY });
+    },
+    []
+  );
 
-  const moveStroke = (
-    vr: number,
-    vc: number,
-    e: { clientX: number; clientY: number; shiftKey?: boolean }
-  ) => {
-    if (panMode) return;
-    const { r, c } = visualToReal(vr, vc);
-    setHoverRC((prev) =>
-      prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
-    );
+  const moveStroke = useCallback(
+    (
+      vr: number,
+      vc: number,
+      e: { clientX: number; clientY: number; shiftKey?: boolean }
+    ) => {
+      const ctx = strokeCtxRef.current;
+      if (ctx.panMode) return;
+      const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+      const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+      setHoverRC((prev) =>
+        prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
+      );
 
-    const st = dragRef.current;
-    if (!st || !st.active) return;
+      const st = dragRef.current;
+      if (!st || !st.active) return;
 
-    let effVR = vr;
-    let effVC = vc;
-    if (!e.shiftKey) {
-      if (st.lockedAxis === 'none' && (vr !== st.startVR || vc !== st.startVC)) {
-        st.lockedAxis =
-          Math.abs(vc - st.startVC) >= Math.abs(vr - st.startVR) ? 'row' : 'col';
+      let effVR = vr;
+      let effVC = vc;
+      if (!e.shiftKey) {
+        if (st.lockedAxis === 'none' && (vr !== st.startVR || vc !== st.startVC)) {
+          st.lockedAxis =
+            Math.abs(vc - st.startVC) >= Math.abs(vr - st.startVR) ? 'row' : 'col';
+        }
+        if (st.lockedAxis === 'row') effVR = st.startVR;
+        if (st.lockedAxis === 'col') effVC = st.startVC;
       }
-      if (st.lockedAxis === 'row') effVR = st.startVR;
-      if (st.lockedAxis === 'col') effVC = st.startVC;
-    }
 
-    // Interpolate along locked axis so fast drags never skip cells
-    const updates: { cell: number; state: CellVal }[] = [];
-    const rStep = effVR >= st.startVR ? 1 : -1;
-    const cStep = effVC >= st.startVC ? 1 : -1;
-    if (st.lockedAxis === 'row') {
-      for (let cc = st.startVC; cc !== effVC + cStep; cc += cStep) {
-        const { idx } = visualToReal(effVR, cc);
+      const toIdx = (vrr: number, vcc: number) => {
+        const rr = (((vrr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+        const cc = (((vcc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+        return rr * ctx.W + cc;
+      };
+
+      const updates: { cell: number; state: CellVal }[] = [];
+      const rStep = effVR >= st.startVR ? 1 : -1;
+      const cStep = effVC >= st.startVC ? 1 : -1;
+      if (st.lockedAxis === 'row') {
+        for (let cc = st.startVC; cc !== effVC + cStep; cc += cStep) {
+          const idx = toIdx(effVR, cc);
+          if (!st.visited.has(idx)) {
+            st.visited.add(idx);
+            updates.push({ cell: idx, state: st.targetState });
+          }
+        }
+      } else if (st.lockedAxis === 'col') {
+        for (let rr = st.startVR; rr !== effVR + rStep; rr += rStep) {
+          const idx = toIdx(rr, effVC);
+          if (!st.visited.has(idx)) {
+            st.visited.add(idx);
+            updates.push({ cell: idx, state: st.targetState });
+          }
+        }
+      } else {
+        const idx = toIdx(effVR, effVC);
         if (!st.visited.has(idx)) {
           st.visited.add(idx);
           updates.push({ cell: idx, state: st.targetState });
         }
       }
-    } else if (st.lockedAxis === 'col') {
-      for (let rr = st.startVR; rr !== effVR + rStep; rr += rStep) {
-        const { idx } = visualToReal(rr, effVC);
-        if (!st.visited.has(idx)) {
-          st.visited.add(idx);
-          updates.push({ cell: idx, state: st.targetState });
-        }
-      }
-    } else {
-      const { idx } = visualToReal(effVR, effVC);
-      if (!st.visited.has(idx)) {
-        st.visited.add(idx);
-        updates.push({ cell: idx, state: st.targetState });
-      }
-    }
 
-    if (updates.length > 0) {
-      onApplyCells(updates);
-    }
-    setDragRuler({
-      count: st.visited.size,
-      x: e.clientX,
-      y: e.clientY,
-    });
-  };
+      if (updates.length > 0) {
+        ctx.onApplyCells(updates);
+      }
+      setDragRuler({
+        count: st.visited.size,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    },
+    []
+  );
 
   const endStroke = () => {
     if (dragRef.current) {
@@ -717,105 +879,23 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
             const isViol = violationSet.has(idx);
 
             return (
-              <g
+              <SquareCell
                 key={`${vr}_${vc}`}
-                data-vr={vr}
-                data-vc={vc}
-                opacity={isGhost ? 0.34 : 1}
-                onPointerDown={(e) => beginStroke(vr, vc, e)}
-                onPointerEnter={(e) => moveStroke(vr, vc, e)}
-                className="cursor-pointer"
-              >
-                <rect
-                  x={x}
-                  y={y}
-                  width={S}
-                  height={S}
-                  fill={
-                    val === 1
-                      ? whatIfLayer
-                        ? 'var(--accent-primary)'
-                        : 'var(--ink-primary)'
-                      : isViol
-                      ? 'var(--accent-warm)'
-                      : inCrosshair
-                      ? 'var(--paper-elevated)'
-                      : 'var(--paper-surface)'
-                  }
-                  fillOpacity={val !== 1 && isViol ? 0.2 : 1}
-                  stroke={isViol ? 'var(--accent-warm)' : 'var(--paper-grid-minor)'}
-                  strokeWidth={isViol ? 2 : 1}
-                />
-
-                {/* Crossed square */}
-                {val === 2 && (
-                  <path
-                    d={`M${x + S * 0.28},${y + S * 0.28} L${x + S * 0.72},${
-                      y + S * 0.72
-                    } M${x + S * 0.72},${y + S * 0.28} L${x + S * 0.28},${
-                      y + S * 0.72
-                    }`}
-                    stroke={
-                      whatIfLayer
-                        ? 'var(--accent-primary)'
-                        : 'var(--ink-muted)'
-                    }
-                    strokeWidth={S < 24 ? 1.7 : 2.1}
-                    strokeLinecap="round"
-                  />
-                )}
-
-                {/* What-If hypothesis corner tag */}
-                {whatIfLayer && (
-                  <polygon
-                    points={`${x + S - 8},${y + 1} ${x + S - 1},${y + 1} ${
-                      x + S - 1
-                    },${y + 8}`}
-                    fill="var(--accent-amber)"
-                  />
-                )}
-
-                {/* 2x2 Pool Threat Guard dot */}
-                {isThreat && (
-                  <circle
-                    cx={x + S / 2}
-                    cy={y + S / 2}
-                    r={Math.max(3, S * 0.13)}
-                    fill="var(--accent-amber)"
-                    opacity={0.82}
-                  />
-                )}
-
-                {/* Hint Preview (Filled vs Crossed) */}
-                {hintPrev && val === 0 && (
-                  <g className="pointer-events-none">
-                    <rect
-                      x={x + 3.5}
-                      y={y + 3.5}
-                      width={S - 7}
-                      height={S - 7}
-                      rx={3}
-                      fill={hintPrev === 1 ? 'var(--accent-amber)' : 'transparent'}
-                      fillOpacity={0.38}
-                      stroke="var(--accent-amber)"
-                      strokeWidth={2}
-                      strokeDasharray="3,2"
-                    />
-                    {hintPrev === 2 && (
-                      <path
-                        d={`M${x + S * 0.3},${y + S * 0.3} L${x + S * 0.7},${
-                          y + S * 0.7
-                        } M${x + S * 0.7},${y + S * 0.3} L${x + S * 0.3},${
-                          y + S * 0.7
-                        }`}
-                        stroke="var(--accent-amber)"
-                        strokeWidth={2.2}
-                        strokeLinecap="round"
-                      />
-                    )}
-                  </g>
-                )}
-              </g>
+                vr={vr}
+                vc={vc}
+                x={x}
+                y={y}
+                S={S}
+                val={val}
+                isGhost={isGhost}
+                inCrosshair={inCrosshair}
+                whatIfLayer={whatIfLayer}
+                hintPrev={hintPrev}
+                isThreat={isThreat}
+                isViol={isViol}
+                onCellDown={beginStroke}
+                onCellEnter={moveStroke}
+              />
             );
           });
         })}

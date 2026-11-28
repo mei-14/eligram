@@ -8,6 +8,7 @@ import {
 
 let workerInstance: Worker | null = null;
 let nextReqId = 1;
+let sentAssistLevelKey = '';
 const pending = new Map<
   number,
   { resolve: (val: unknown) => void; reject: (err: unknown) => void }
@@ -56,12 +57,31 @@ function callWorker<T>(
   });
 }
 
+function stripLevelForWorker(level: EligramLevel): EligramLevel {
+  if (!level.reveal && !level.encryptedReveal) return level;
+  return {
+    ...level,
+    reveal: undefined,
+    encryptedReveal: undefined,
+  };
+}
+
 export function requestBoardAssist(
   level: EligramLevel,
   playerCells: number[]
 ): Promise<BoardAssistTelemetry> {
+  const levelKey = `${level.id}:${level.solutionHash}:${level.cages.length}`;
+  const includeLevel = sentAssistLevelKey !== levelKey;
+  if (includeLevel) {
+    sentAssistLevelKey = levelKey;
+  }
   return callWorker(
-    { type: 'assist', level, playerCells },
+    {
+      type: 'assist',
+      levelKey,
+      level: includeLevel ? stripLevelForWorker(level) : undefined,
+      playerCells,
+    },
     async () => {
       const { analyzeBoardAssist } = await import('./solver');
       return analyzeBoardAssist(level, playerCells);
@@ -74,7 +94,7 @@ export function requestSolveLevel(
   initialBoard?: number[]
 ): Promise<SolverReport> {
   return callWorker(
-    { type: 'solve', level, initialBoard },
+    { type: 'solve', level: stripLevelForWorker(level), initialBoard },
     async () => {
       const { solvePuzzle } = await import('./solver');
       return solvePuzzle(level, initialBoard, 5);

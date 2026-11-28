@@ -97,6 +97,11 @@ export function propagateLineTier1(
   return { contradiction: false, deductions };
 }
 
+// Reusable scratch buffers to avoid thousands of GC allocations during solver waves
+let SCRATCH_CROSS = new Int16Array(64);
+let SCRATCH_FWD = new Uint8Array(2048);
+let SCRATCH_BWD = new Uint8Array(2048);
+
 /**
  * Linear exact matcher with optional [loSum, hiSum] filled-cell cardinality bounds.
  * Marks canZero[i] / canOne[i] for every valid complete placement.
@@ -138,7 +143,11 @@ function solveLinearSlice(
 
   const M = tokens.length;
   // Prefix count of crosses to fast-check contiguous runs of 1s
-  const crossPrefix = new Int16Array(L + 1);
+  if (SCRATCH_CROSS.length < L + 1) {
+    SCRATCH_CROSS = new Int16Array((L + 1) * 2);
+  }
+  const crossPrefix = SCRATCH_CROSS;
+  crossPrefix[0] = 0;
   for (let i = 0; i < L; i++) {
     crossPrefix[i + 1] = crossPrefix[i] + (slice[i] === 2 ? 1 : 0);
   }
@@ -153,8 +162,15 @@ function solveLinearSlice(
 
   if (!trackSum) {
     const stride = M + 1;
-    const fwd = new Uint8Array((L + 1) * stride);
-    const bwd = new Uint8Array((L + 1) * stride);
+    const needed = (L + 1) * stride;
+    if (SCRATCH_FWD.length < needed) {
+      SCRATCH_FWD = new Uint8Array(needed * 2);
+      SCRATCH_BWD = new Uint8Array(needed * 2);
+    }
+    const fwd = SCRATCH_FWD;
+    const bwd = SCRATCH_BWD;
+    fwd.fill(0, 0, needed);
+    bwd.fill(0, 0, needed);
 
     fwd[0 * stride + 0] = 1;
     for (let pos = 0; pos <= L; pos++) {

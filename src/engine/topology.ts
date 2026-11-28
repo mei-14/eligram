@@ -15,7 +15,30 @@ export interface TopologyGraph {
   exclusivePairs: [number, number][];
 }
 
+const topologyCache = new Map<string, TopologyGraph>();
+
+function getTopologyCacheKey(topology: TopologySpec): string {
+  if (topology.kind === 'square') {
+    return `sq:${topology.width}x${topology.height}:${topology.wrapX ? 1 : 0}:${
+      topology.wrapY ? 1 : 0
+    }`;
+  }
+  if (topology.kind === 'hex') {
+    return `hex:${topology.radius}`;
+  }
+  return `dual:${topology.width}x${topology.height}:${topology.linkMode}`;
+}
+
 export function buildTopologyGraph(topology: TopologySpec): TopologyGraph {
+  const cacheKey = getTopologyCacheKey(topology);
+  const hit = topologyCache.get(cacheKey);
+  if (hit) return hit;
+  const built = buildTopologyGraphUncached(topology);
+  topologyCache.set(cacheKey, built);
+  return built;
+}
+
+function buildTopologyGraphUncached(topology: TopologySpec): TopologyGraph {
   if (topology.kind === 'square') {
     const { width, height, wrapX = false, wrapY = false } = topology;
     const cellCount = width * height;

@@ -5,9 +5,18 @@ import {
   synthesizeCageRescue,
 } from './solver';
 
+let cachedAssistKey = '';
+let cachedAssistLevel: EligramLevel | null = null;
+
 export type SolverWorkerRequest =
   | { id: number; type: 'solve'; level: EligramLevel; initialBoard?: number[] }
-  | { id: number; type: 'assist'; level: EligramLevel; playerCells: number[] }
+  | {
+      id: number;
+      type: 'assist';
+      levelKey: string;
+      level?: EligramLevel;
+      playerCells: number[];
+    }
   | {
       id: number;
       type: 'cage_rescue';
@@ -23,7 +32,14 @@ self.onmessage = (e: MessageEvent<SolverWorkerRequest>) => {
       const result = solvePuzzle(msg.level, msg.initialBoard, 5);
       self.postMessage({ id: msg.id, ok: true, result });
     } else if (msg.type === 'assist') {
-      const result = analyzeBoardAssist(msg.level, msg.playerCells);
+      if (msg.level) {
+        cachedAssistKey = msg.levelKey;
+        cachedAssistLevel = msg.level;
+      }
+      if (!cachedAssistLevel || cachedAssistKey !== msg.levelKey) {
+        throw new Error('Missing cached level in worker.');
+      }
+      const result = analyzeBoardAssist(cachedAssistLevel, msg.playerCells);
       self.postMessage({ id: msg.id, ok: true, result });
     } else if (msg.type === 'cage_rescue') {
       const result = synthesizeCageRescue(msg.topology, msg.solutionBits, msg.rules);

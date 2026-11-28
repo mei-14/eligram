@@ -6,7 +6,6 @@ import {
   EligramLevel,
   LineConstraint,
 } from '../../types/eligram';
-import { Layers, Columns2, ArrowLeftRight } from 'lucide-react';
 
 interface DualGridBoardProps {
   level: EligramLevel;
@@ -51,8 +50,6 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     );
   const N = W * H;
 
-  const [onionMode, setOnionMode] = useState(false);
-  const [activeGrid, setActiveGrid] = useState<'A' | 'B'>('A');
   const [hoverRC, setHoverRC] = useState<{ r: number; c: number } | null>(null);
 
   const dragRef = useRef<{
@@ -235,18 +232,15 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     return { A: buildFor('A'), B: buildFor('B') };
   }, [level.lines, lineMap, W, H, S, sharedTopGutter]);
 
-  const renderSingleSubGrid = (
-    grid: 'A' | 'B',
-    showGhostPartner: boolean
-  ) => {
+  const renderSingleSubGrid = (grid: 'A' | 'B') => {
     const offset = grid === 'A' ? 0 : N;
     const partnerOffset = grid === 'A' ? N : 0;
     const { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts } =
       subGridLayouts[grid];
     const availW = viewportWidth
-      ? Math.max(140, !onionMode && viewportWidth >= 640 ? (viewportWidth - 64) / 2 : viewportWidth - 16)
+      ? Math.max(140, viewportWidth >= 640 ? (viewportWidth - 64) / 2 : viewportWidth - 16)
       : 0;
-    const availH = viewportHeight ? Math.max(140, viewportHeight - 64) : 0;
+    const availH = viewportHeight ? Math.max(140, viewportHeight - 48) : 0;
     const fitScale =
       availW > 0 && availH > 0
         ? Math.min(1, availW / gw, availH / gh)
@@ -486,18 +480,6 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                     strokeWidth={isMirrorHover ? 1.8 : 1}
                   />
 
-                  {/* Onion-skin ghost of partner grid */}
-                  {val !== 1 && showGhostPartner && pVal === 1 && (
-                    <rect
-                      x={x + 0.5}
-                      y={y + 0.5}
-                      width={S - 1}
-                      height={S - 1}
-                      fill={grid === 'A' ? 'var(--cage-1)' : 'var(--cage-0)'}
-                      fillOpacity={0.34}
-                    />
-                  )}
-
                   {val === 2 && (
                     <g>
                       <path
@@ -592,124 +574,56 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
         setHoverRC(null);
       }}
     >
-      {/* Dual-Grid Viewport Switcher */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs">
-        <button
-          onClick={() => setOnionMode(false)}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition ${
-            !onionMode
-              ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-          }`}
-        >
-          <Columns2 className="w-3.5 h-3.5" />
-          Side-by-Side
-        </button>
-        <button
-          onClick={() => setOnionMode(true)}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition ${
-            onionMode
-              ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          Onion-Skin
-        </button>
-        {onionMode && (
-          <button
-            onClick={() => setActiveGrid((g) => (g === 'A' ? 'B' : 'A'))}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold bg-teal-500/15 text-[var(--accent-primary)]"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            Editing Grid {activeGrid} (Tap to Flip)
-          </button>
-        )}
-        <span className="text-[var(--ink-muted)] font-mono pl-1">
-          {hasExclusiveRule
-            ? '■ in one → auto × in other (can be × in both!)'
-            : 'Rule: Shared A+B Row Sums'}
-        </span>
+      {/* Compact Dual-Grid Rule Pill */}
+      <div className="px-3 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs text-[var(--ink-muted)] font-mono">
+        {hasExclusiveRule
+          ? '■ in one → auto × in other (can be × in both!)'
+          : 'Rule: Shared A+B Row Sums'}
       </div>
 
-      {!onionMode ? (
-        <div className="flex flex-wrap items-start justify-center gap-3">
-          {renderSingleSubGrid('A', false)}
+      <div className="flex flex-wrap items-start justify-center gap-3">
+        {renderSingleSubGrid('A')}
 
-          {/* Central Shared Row Sum Spine (if present) */}
-          {hasSharedRowSpine && (
-            <div
-              className="flex flex-col items-center"
-              style={{ paddingTop: sharedTopGutter + 4 }}
-            >
-              <span className="text-[11px] font-mono font-bold text-[var(--accent-primary)] mb-1">
-                A+B
-              </span>
-              {Array.from({ length: H }, (_, r) => {
-                const shared = lineMap.get(`dual_shared_row:${r}`);
-                if (!shared) return null;
-                let curSum = 0;
-                for (const idx of shared.cells) {
-                  if (cells[idx] === 1) curSum++;
-                }
-                const ok = curSum === shared.totalSum;
-                const isPlay =
-                  assistProfile === 'cozy' && playableSet.has(shared.id);
-                return (
-                  <div
-                    key={shared.id}
-                    style={{ height: S }}
-                    className={`flex items-center justify-center px-2 font-mono text-xs font-bold rounded ${
-                      isPlay
-                        ? 'text-[var(--accent-glow)] bg-sky-500/15'
-                        : ok
-                        ? 'text-[var(--accent-primary)]'
-                        : 'text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    Σ{shared.totalSum}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        {/* Central Shared Row Sum Spine (if present) */}
+        {hasSharedRowSpine && (
+          <div
+            className="flex flex-col items-center"
+            style={{ paddingTop: sharedTopGutter + 4 }}
+          >
+            <span className="text-[11px] font-mono font-bold text-[var(--accent-primary)] mb-1">
+              A+B
+            </span>
+            {Array.from({ length: H }, (_, r) => {
+              const shared = lineMap.get(`dual_shared_row:${r}`);
+              if (!shared) return null;
+              let curSum = 0;
+              for (const idx of shared.cells) {
+                if (cells[idx] === 1) curSum++;
+              }
+              const ok = curSum === shared.totalSum;
+              const isPlay =
+                assistProfile === 'cozy' && playableSet.has(shared.id);
+              return (
+                <div
+                  key={shared.id}
+                  style={{ height: S }}
+                  className={`flex items-center justify-center px-2 font-mono text-xs font-bold rounded ${
+                    isPlay
+                      ? 'text-[var(--accent-glow)] bg-sky-500/15'
+                      : ok
+                      ? 'text-[var(--accent-primary)]'
+                      : 'text-[var(--ink-primary)]'
+                  }`}
+                >
+                  Σ{shared.totalSum}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-          {renderSingleSubGrid('B', false)}
-        </div>
-      ) : (
-        <div className="flex items-start gap-3">
-          {renderSingleSubGrid(activeGrid, true)}
-          {hasSharedRowSpine && (
-            <div
-              className="flex flex-col items-center"
-              style={{ paddingTop: sharedTopGutter + 4 }}
-            >
-              <span className="text-[11px] font-mono font-bold text-[var(--accent-primary)] mb-1">
-                A+B
-              </span>
-              {Array.from({ length: H }, (_, r) => {
-                const shared = lineMap.get(`dual_shared_row:${r}`);
-                if (!shared) return null;
-                let curSum = 0;
-                for (const idx of shared.cells) {
-                  if (cells[idx] === 1) curSum++;
-                }
-                return (
-                  <div
-                    key={shared.id}
-                    style={{ height: S }}
-                    className="flex items-center justify-center px-2 font-mono text-xs font-bold"
-                  >
-                    {assistProfile === 'pure'
-                      ? `Σ${shared.totalSum}`
-                      : `${curSum}/Σ${shared.totalSum}`}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+        {renderSingleSubGrid('B')}
+      </div>
     </div>
   );
 };

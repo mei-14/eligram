@@ -22,7 +22,7 @@ import {
   updateCommunityLevelMeta,
 } from '../../services/communityService';
 import { computeEarnedStars, formatClock } from '../../utils/mastery';
-import { PixelArtRevealView } from '../reveal/PixelArtRevealModal';
+import { PixelArtRevealView } from '../reveal/PixelArtRevealView';
 import { LevelCommentsFeed } from './LevelCommentsFeed';
 import {
   ArrowLeft,
