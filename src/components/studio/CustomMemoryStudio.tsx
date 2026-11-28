@@ -153,8 +153,9 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
   const [threshold, setThreshold] = useState<number>(132);
   const [invertPhoto, setInvertPhoto] = useState<boolean>(false);
   const rawImageRef = useRef<HTMLImageElement | null>(null);
-  const photoSampledColorsRef = useRef<number[] | null>(null);
-  const [customBrushOverride, setCustomBrushOverride] = useState<boolean>(false);
+  const photoSampledColorsRef = useRef<number[] | null>(
+    editingLevel?.reveal ? [...editingLevel.reveal.colorGrid] : null
+  );
 
   const [rescueCages, setRescueCages] = useState<CageConstraint[]>(
     () => editingLevel?.cages ?? []
@@ -309,7 +310,6 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
     }
 
     photoSampledColorsRef.current = sampledIndices;
-    setCustomBrushOverride(false);
     setSelectedColorIdx(1);
     setPalette(dynPalette);
     setMaskBits(nextMask);
@@ -488,8 +488,9 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
   };
 
   const resolveFillColorForCell = (idx: number): number => {
-    if (!customBrushOverride && photoSampledColorsRef.current) {
-      return photoSampledColorsRef.current[idx] || 1;
+    const remembered = photoSampledColorsRef.current?.[idx];
+    if (remembered && remembered > 0) {
+      return remembered;
     }
     return selectedColorIdx > 0 ? selectedColorIdx : 1;
   };
@@ -539,6 +540,12 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
       const targetColor = isSameActiveColor ? 0 : selectedColorIdx;
 
       paintingRef.current = { active: true, paintVal: targetColor };
+      if (targetColor > 0) {
+        if (!photoSampledColorsRef.current) {
+          photoSampledColorsRef.current = Array(gridSize * gridSize).fill(0);
+        }
+        photoSampledColorsRef.current[idx] = targetColor;
+      }
       setColorGrid((prev) => {
         const cp = [...prev];
         cp[idx] = targetColor;
@@ -574,6 +581,12 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
       });
       clearCagesIfAny();
     } else {
+      if (st.paintVal > 0) {
+        if (!photoSampledColorsRef.current) {
+          photoSampledColorsRef.current = Array(gridSize * gridSize).fill(0);
+        }
+        photoSampledColorsRef.current[idx] = st.paintVal;
+      }
       setColorGrid((prev) => {
         if (prev[idx] === st.paintVal) return prev;
         const cp = [...prev];
@@ -929,7 +942,6 @@ export const CustomMemoryStudio: React.FC<CustomMemoryStudioProps> = ({
                     key={`${hex}_${i}`}
                     onClick={() => {
                       setSelectedColorIdx(i);
-                      setCustomBrushOverride(true);
                       setEditLayer('color');
                     }}
                     style={{ backgroundColor: hex }}
