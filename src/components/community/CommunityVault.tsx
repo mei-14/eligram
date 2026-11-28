@@ -454,41 +454,107 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
 
   return (
     <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--ink-primary)]">
-      {/* Top Bar (Single clean horizontal bar on mobile & desktop) */}
+      {/* Top Bar (Responsive 2-row on phones so heading never cuts off; 1-row on desktop) */}
       <header className="sticky top-0 z-30 bg-[var(--paper-surface)]/95 backdrop-blur border-b border-[var(--paper-border)] px-3.5 sm:px-8 py-2.5 sm:py-3.5">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              onClick={onBackToHub}
-              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition shrink-0"
-              title="Back to Scrapbook Hub"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--accent-primary)] shrink-0" />
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight truncate">
-                Community Vault
-              </h1>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)] shrink-0">
-                {records.length}
-                <span className="hidden sm:inline">
-                  {' '}
-                  {records.length === 1 ? 'Level' : 'Levels'}
+        <div className="max-w-6xl mx-auto space-y-2 md:space-y-0">
+          {/* Row 1: Back + Heading on Left, Refresh + Publish (and full nav on md+) on Right */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <button
+                onClick={onBackToHub}
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition shrink-0"
+                title="Back to Scrapbook Hub"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--accent-primary)] shrink-0" />
+                <h1 className="text-base sm:text-xl font-extrabold tracking-tight whitespace-nowrap">
+                  Community Vault
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                onClick={handleOpenRenameModal}
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+                title="Change your @username across puzzles, leaderboards, and comments"
+              >
+                <Pencil className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span className="max-w-[140px] truncate">
+                  {currentUsername ? `@${currentUsername}` : 'Change Username'}
                 </span>
-              </span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowMineOnly((v) => !v);
+                  if (!showMineOnly) setShowBookmarkedOnly(false);
+                }}
+                className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                  showMineOnly
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                    : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+                }`}
+                title="Show puzzles created by you"
+              >
+                <User
+                  className={`w-3.5 h-3.5 ${
+                    showMineOnly ? 'text-white' : 'text-[var(--accent-primary)]'
+                  }`}
+                />
+                <span>My Puzzles ({myPuzzlesCount})</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowBookmarkedOnly((v) => !v);
+                  if (!showBookmarkedOnly) setShowMineOnly(false);
+                }}
+                className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                  showBookmarkedOnly
+                    ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                    : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+                }`}
+                title="Show your bookmarked community puzzles"
+              >
+                <Bookmark
+                  className={`w-3.5 h-3.5 ${
+                    showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
+                  }`}
+                />
+                <span>Bookmarked ({bookmarkedSet.size})</span>
+              </button>
+              <button
+                onClick={() => loadLevels(true)}
+                disabled={loading}
+                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
+                title="Refresh Community Levels"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                />
+              </button>
+              <button
+                onClick={onOpenStudio}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span className="sm:hidden">Publish</span>
+                <span className="hidden sm:inline">Create & Publish</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Row 2 (Mobile / Small Screens Only): Clean Action Pills */}
+          <div className="md:hidden flex items-center gap-1.5">
             <button
               onClick={handleOpenRenameModal}
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-2 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
-              title="Change your @username across puzzles, leaderboards, and comments"
+              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--paper-border)] bg-[var(--paper-surface)] text-[11px] font-semibold text-[var(--ink-primary)] active:scale-[0.99] transition"
+              title="Change Username"
             >
-              <Pencil className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden sm:inline max-w-[110px] truncate">
-                {currentUsername ? `@${currentUsername}` : 'Set Name'}
+              <Pencil className="w-3 h-3 text-[var(--accent-primary)] shrink-0" />
+              <span className="truncate">
+                {currentUsername ? `@${currentUsername}` : 'Change Username'}
               </span>
             </button>
             <button
@@ -496,58 +562,38 @@ export const CommunityVault: React.FC<CommunityVaultProps> = ({
                 setShowMineOnly((v) => !v);
                 if (!showMineOnly) setShowBookmarkedOnly(false);
               }}
-              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
+              className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
                 showMineOnly
                   ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
               }`}
-              title="Show puzzles created by you"
+              title="My Puzzles"
             >
               <User
-                className={`w-3.5 h-3.5 ${
+                className={`w-3 h-3 shrink-0 ${
                   showMineOnly ? 'text-white' : 'text-[var(--accent-primary)]'
                 }`}
               />
-              <span className="hidden md:inline">My Puzzles</span>
-              <span>({myPuzzlesCount})</span>
+              <span>My Puzzles ({myPuzzlesCount})</span>
             </button>
             <button
               onClick={() => {
                 setShowBookmarkedOnly((v) => !v);
                 if (!showBookmarkedOnly) setShowMineOnly(false);
               }}
-              className={`inline-flex items-center gap-1 px-2 sm:px-3 py-2 rounded-xl border text-xs font-bold transition ${
+              className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition ${
                 showBookmarkedOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)]'
+                  : 'border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-primary)]'
               }`}
-              title="Show your bookmarked community puzzles"
+              title="Bookmarked Puzzles"
             >
               <Bookmark
-                className={`w-3.5 h-3.5 ${
+                className={`w-3 h-3 shrink-0 ${
                   showBookmarkedOnly ? 'fill-current' : 'text-amber-500'
                 }`}
               />
-              <span className="hidden md:inline">Bookmarked</span>
               <span>({bookmarkedSet.size})</span>
-            </button>
-            <button
-              onClick={() => loadLevels(true)}
-              disabled={loading}
-              className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] transition"
-              title="Refresh Community Levels"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-              />
-            </button>
-            <button
-              onClick={onOpenStudio}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold shadow-sm hover:opacity-90 transition"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Publish</span>
-              <span className="hidden sm:inline">Create & Publish</span>
             </button>
           </div>
         </div>
