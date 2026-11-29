@@ -234,7 +234,7 @@ function buildVerifiedLevel(spec: BuildLevelSpec): EligramLevel {
 }
 
 // ============================================================================
-// CHAPTER 1 — COZY CLASSICS (9 Puzzles: 6×6 up to 20×20)
+// CHAPTER 1 — COZY CLASSICS (12 Puzzles: 6×6 up to 20×20, Gentle -> Grandmaster)
 // ============================================================================
 
 const ch1_1_espresso = (() => {
@@ -554,8 +554,124 @@ const ch1_9_observatory = (() => {
   });
 })();
 
+const ch1_10_ramen = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '..s......cc.',
+      '.ss..s..cc..',
+      '..s..ss.cc..',
+      '......ccccc.',
+      '.cccc...cccc',
+      '.bbbbbbbbbb.',
+      'bnnnyyggggnb',
+      '.bb..bb..bb.',
+      '..brrrrrrb..',
+      '...bbbbbb...',
+      '....bbbb....',
+      '...pppppp...',
+    ],
+    { '.': 0, s: 1, c: 2, b: 3, n: 4, y: 5, g: 6, r: 7, p: 8 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch1_ramen',
+    chapterId: 'ch1_classics',
+    modeTag: 'standard',
+    topology: { kind: 'square', width: 12, height: 12 },
+    bits,
+    reveal: {
+      title: 'Midnight Ramen Bowl',
+      collection: 'Cozy Classics',
+      subtitle: 'Steaming broth, soft-boiled egg, scallions & chopsticks',
+      palette: [
+        '#FAF8F5',
+        '#CBD5E1',
+        '#92400E',
+        '#1E293B',
+        '#FDE047',
+        '#F97316',
+        '#22C55E',
+        '#E11D48',
+        '#0D9488',
+      ],
+      colorGrid,
+    },
+  });
+})();
+
+const ch1_11_gramophone = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '....ggggg....',
+      '..ggg...ggg..',
+      '.gg..ggg..gg.',
+      '.gg.gg.gg.gg.',
+      '..ggg...ggg..',
+      '....gggg..aa.',
+      '.........aa..',
+      '..rrrrrrrrr..',
+      '.ww..www..ww.',
+      '.wwbbbbbbbww.',
+      '.wwb..g..bww.',
+      '.wwwwwwwwwww.',
+      '..ww.....ww..',
+    ],
+    { '.': 0, g: 1, a: 2, r: 3, w: 4, b: 5 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch1_gramophone',
+    chapterId: 'ch1_classics',
+    modeTag: 'standard',
+    topology: { kind: 'square', width: 13, height: 13 },
+    bits,
+    reveal: {
+      title: 'Brass Gramophone',
+      collection: 'Cozy Classics',
+      subtitle: 'Spinning vinyl record beneath a fluted brass horn',
+      palette: ['#FEFCE8', '#F59E0B', '#94A3B8', '#1E293B', '#78350F', '#451A03'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch1_12_pagoda = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '.......g.......',
+      '......ggg......',
+      '..r.rrrrrrr.r..',
+      '...rrr...rrr...',
+      '.....ww.ww.....',
+      '.r..rrrrrrr..r.',
+      '..rrrr...rrrr..',
+      '....ww...ww....',
+      '....ww.g.ww....',
+      'r..rrrrrrrrr..r',
+      '.rrrrr...rrrrr.',
+      '...ww.ggg.ww...',
+      '...ww.ggg.ww...',
+      '..bbbb...bbbb..',
+      '.bbbbbbbbbbbbb.',
+    ],
+    { '.': 0, g: 1, r: 2, w: 3, b: 4 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch1_pagoda',
+    chapterId: 'ch1_classics',
+    modeTag: 'standard',
+    topology: { kind: 'square', width: 15, height: 15 },
+    bits,
+    reveal: {
+      title: 'Crimson Pagoda',
+      collection: 'Cozy Classics',
+      subtitle: 'Three-tiered upturned eaves glowing with lantern light',
+      palette: ['#FFF7ED', '#FACC15', '#DC2626', '#F5F5F4', '#44403C'],
+      colorGrid,
+    },
+  });
+})();
+
 // ============================================================================
-// CHAPTER 2 — HONEYCOMB PRISM (8 Puzzles: Hex 3-Axis R=3 .. R=6)
+// CHAPTER 2 — HONEYCOMB PRISM (12 Puzzles: Hex 3-Axis R=3 .. R=7)
 // ============================================================================
 
 const ch2_1_bee = (() => {
@@ -816,8 +932,163 @@ const ch2_8_turtle = (() => {
   });
 })();
 
+const ch2_9_nautilus = (() => {
+  const topology: TopologySpec = { kind: 'hex', radius: 6 };
+  const graph = buildTopologyGraph(topology);
+  const bits = graph.coords.map((c) => {
+    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
+    if (dist === 4 && !(c.r >= 1 && c.q! >= 1)) return 1;
+    if (dist === 2 && (c.r <= 0 || c.q! <= -1)) return 1;
+    if (c.r === 0 && c.q === 0) return 1;
+    if (c.r === 1 && c.q === 0) return 1;
+    if (dist === 3 && (c.q === 0 || c.r === 0 || c.s === 0) && c.r <= 1) return 1;
+    if (c.r === 2 && (c.q === 2 || c.q === 3)) return 1;
+    if (c.r === 3 && (c.q === 1 || c.q === 2)) return 1;
+    return 0;
+  });
+  const colorGrid = graph.coords.map((c, i) => {
+    if (!bits[i]) return 0;
+    if (c.r >= 2 && c.q! >= 1) return 3; // Coral tentacles
+    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
+    return dist <= 2 ? 2 : 1; // Pearlescent inner whorl & golden shell
+  });
+  return buildVerifiedLevel({
+    id: 'ch2_nautilus',
+    chapterId: 'ch2_hex',
+    modeTag: 'hex',
+    topology,
+    bits,
+    reveal: {
+      title: 'Chambered Nautilus',
+      collection: 'Honeycomb Prism',
+      subtitle: 'Logarithmic ocean spiral carved across three hex axes',
+      palette: ['#083344', '#F59E0B', '#FDE68A', '#FB7185'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch2_10_phoenix_crest = (() => {
+  const topology: TopologySpec = { kind: 'hex', radius: 6 };
+  const graph = buildTopologyGraph(topology);
+  const bits = graph.coords.map((c) => {
+    if (c.r === -5 && (c.q === 2 || c.q === 3)) return 1;
+    if (c.r === -4 && (c.q === 1 || c.q === 2)) return 1;
+    if (c.s === 0 && c.r >= -3 && c.r <= 2) return 1;
+    if (c.r === -1 && (c.q === 0 || c.q === 2)) return 1;
+    if (c.r === 0 && (c.q === -1 || c.q === 1)) return 1;
+    if (c.r === -3 && (c.q === -2 || c.q === -1 || c.q === 4 || c.q === 5)) return 1;
+    if (c.r === -2 && (c.q === -3 || c.q === -1 || c.q === 3 || c.q === 5)) return 1;
+    if (c.r === -1 && (c.q === -4 || c.q === -2 || c.q === 3 || c.q === 4)) return 1;
+    if (c.r === 0 && (c.q === -4 || c.q === 4)) return 1;
+    if (c.r === 3 && (c.q === -4 || c.q === -2 || c.q === 0)) return 1;
+    if (c.r === 4 && (c.q === -4 || c.q === -2 || c.q === 0)) return 1;
+    if (c.r === 5 && (c.q === -5 || c.q === -2)) return 1;
+    return 0;
+  });
+  const colorGrid = graph.coords.map((c, i) => {
+    if (!bits[i]) return 0;
+    if (c.r <= -4) return 1; // Golden crown
+    if (c.r >= 3) return 3; // Crimson tail plumes
+    return Math.abs(c.s!) <= 1 ? 1 : 2; // Core vs flame pinions
+  });
+  return buildVerifiedLevel({
+    id: 'ch2_phoenix_crest',
+    chapterId: 'ch2_hex',
+    modeTag: 'hex',
+    topology,
+    bits,
+    reveal: {
+      title: 'Solar Phoenix Crest',
+      collection: 'Honeycomb Prism',
+      subtitle: 'Serrated firebird pinions & trailing plumes across 91 hexes',
+      palette: ['#1C1917', '#FACC15', '#F97316', '#E11D48'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch2_11_stained_rose = (() => {
+  const topology: TopologySpec = { kind: 'hex', radius: 7 };
+  const graph = buildTopologyGraph(topology);
+  const bits = graph.coords.map((c) => {
+    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
+    if (dist === 0) return 1;
+    if (dist === 2 && (c.q === 0 || c.r === 0 || c.s === 0)) return 1;
+    if (dist === 4 && c.q !== 0 && c.r !== 0 && c.s !== 0) return 1;
+    if (dist === 6 && (Math.abs(c.q!) === 3 || Math.abs(c.r) === 3 || Math.abs(c.s!) === 3)) return 1;
+    if (c.r === -5 && (c.q === 2 || c.q === 3)) return 1;
+    if (c.r === 5 && c.q === -2) return 1;
+    if (c.q === -5 && c.r === 2) return 1;
+    return 0;
+  });
+  const colorGrid = graph.coords.map((c, i) => {
+    if (!bits[i]) return 0;
+    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
+    if (dist <= 2) return 1; // Sunburst center
+    if (dist <= 4) return 2; // Rose petals
+    return 3; // Sapphire outer tracery
+  });
+  return buildVerifiedLevel({
+    id: 'ch2_stained_rose',
+    chapterId: 'ch2_hex',
+    modeTag: 'hex',
+    topology,
+    bits,
+    reveal: {
+      title: 'Cathedral Prism Rose',
+      collection: 'Honeycomb Prism',
+      subtitle: '127-hex Gothic stained-glass mandala solved by 3-axis crossfire',
+      palette: ['#0F172A', '#FDE047', '#F43F5E', '#38BDF8'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch2_12_astral_dragon = (() => {
+  const topology: TopologySpec = { kind: 'hex', radius: 7 };
+  const graph = buildTopologyGraph(topology);
+  const bits = graph.coords.map((c) => {
+    if (c.r === -6 && (c.q === 2 || c.q === 5)) return 1;
+    if (c.r === -5 && (c.q === 0 || c.q === 3 || c.q === 5)) return 1;
+    if (c.r === -4 && (c.q === -2 || c.q === 1 || c.q === 2 || c.q === 6)) return 1;
+    if (c.r === -3 && (c.q === -3 || c.q === 2 || c.q === 4)) return 1;
+    if (c.r === -2 && (c.q === -4 || c.q === -1 || c.q === 3 || c.q === 5)) return 1;
+    if (c.r === -1 && (c.q === -5 || c.q === -2 || c.q === 1 || c.q === 4)) return 1;
+    if (c.r === 0 && (c.q === -6 || c.q === -3 || c.q === 0 || c.q === 2 || c.q === 6)) return 1;
+    if (c.r === 1 && (c.q === -4 || c.q === -1 || c.q === 2 || c.q === 4)) return 1;
+    if (c.r === 2 && (c.q === -5 || c.q === -2 || c.q === 1 || c.q === 3)) return 1;
+    if (c.r === 3 && (c.q === -3 || c.q === -1 || c.q === 2)) return 1;
+    if (c.r === 4 && (c.q === -5 || c.q === -2 || c.q === 0 || c.q === 2)) return 1;
+    if (c.r === 5 && (c.q === -4 || c.q === -1 || c.q === 1)) return 1;
+    if (c.r === 6 && (c.q === -5 || c.q === -2)) return 1;
+    return 0;
+  });
+  const colorGrid = graph.coords.map((c, i) => {
+    if (!bits[i]) return 0;
+    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
+    if (c.q === 0 && c.r === 0) return 1; // Central wish pearl
+    if (dist === 6) return 1; // Starlight nodes
+    return c.r <= 0 ? 2 : 3; // Celestial jade & violet dragon scales
+  });
+  return buildVerifiedLevel({
+    id: 'ch2_astral_dragon',
+    chapterId: 'ch2_hex',
+    modeTag: 'hex',
+    topology,
+    bits,
+    reveal: {
+      title: 'Constellation Wyrm',
+      collection: 'Honeycomb Prism (127-Hex Grandmaster)',
+      subtitle: 'Star-linked dragon coiling around a 127-cell hexagonal sky',
+      palette: ['#090D16', '#FEF08A', '#2DD4BF', '#A855F7'],
+      colorGrid,
+    },
+  });
+})();
+
 // ============================================================================
-// CHAPTER 3 — ENDLESS HORIZON (8 Puzzles: Full 2-Axis Torus Wrap-Around)
+// CHAPTER 3 — ENDLESS HORIZON (12 Puzzles: Full 2-Axis Torus Wrap-Around)
 // ============================================================================
 
 const ch3_1_saturn = (() => {
@@ -1075,8 +1346,129 @@ const ch3_8_aurora = (() => {
   });
 })();
 
+const ch3_9_compass_star = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'g..y..g',
+      '...y...',
+      '..yyy..',
+      'gyyyyyg',
+      '..yyy..',
+      '...y...',
+      'g..y..g',
+    ],
+    { '.': 0, y: 1, g: 2 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch3_compass_star',
+    chapterId: 'ch3_torus',
+    modeTag: 'torus',
+    topology: { kind: 'square', width: 7, height: 7, wrapX: true, wrapY: true },
+    bits,
+    reveal: {
+      title: 'Polaris Star Rose',
+      collection: 'Endless Horizon',
+      subtitle: 'Cardinal beams and corner starlight meeting across all four seams',
+      palette: ['#0F172A', '#FDE047', '#38BDF8'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch3_10_tidal_ring = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'bb.ww.bb',
+      'b..ww..b',
+      '........',
+      '.bbbbbb.',
+      'bbbbbbbb',
+      '........',
+      'w..bb..w',
+      'bb.bb.bb',
+    ],
+    { '.': 0, b: 1, w: 2 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch3_tidal_ring',
+    chapterId: 'ch3_torus',
+    modeTag: 'torus',
+    topology: { kind: 'square', width: 8, height: 8, wrapX: true, wrapY: true },
+    bits,
+    reveal: {
+      title: 'Coral Atoll Currents',
+      collection: 'Endless Horizon',
+      subtitle: 'Seafoam crests and reef channels looping around the horizon',
+      palette: ['#ECFEFF', '#0284C7', '#34D399'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch3_11_lotus_stream = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'ss..pp..s',
+      's..pppp.s',
+      '..ppppp..',
+      '.ggggggg.',
+      'sssssssss',
+      '.........',
+      '..gg..ss.',
+      's.gg..sss',
+      'ss......s',
+    ],
+    { '.': 0, s: 1, p: 2, g: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch3_lotus_stream',
+    chapterId: 'ch3_torus',
+    modeTag: 'torus',
+    topology: { kind: 'square', width: 9, height: 9, wrapX: true, wrapY: true },
+    bits,
+    reveal: {
+      title: 'Floating Waterlily',
+      collection: 'Endless Horizon',
+      subtitle: 'Blooming lotus drifting along an endless garden stream',
+      palette: ['#F0FDFA', '#38BDF8', '#F43F5E', '#16A34A'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch3_12_sky_lanterns = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'yy.rrr..y',
+      'y.rrrrr.y',
+      '..rryrr..',
+      '...rrr...',
+      '.........',
+      '.gg...oo.',
+      'gggg.oooo',
+      '.gg..oooo',
+      'yyyyyyyyy',
+    ],
+    { '.': 0, y: 1, r: 2, g: 3, o: 4 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch3_sky_lanterns',
+    chapterId: 'ch3_torus',
+    modeTag: 'torus',
+    topology: { kind: 'square', width: 9, height: 9, wrapX: true, wrapY: true },
+    bits,
+    reveal: {
+      title: 'Solstice Sky Lanterns',
+      collection: 'Endless Horizon',
+      subtitle: 'Paper lanterns rising continuously into a starry festival sky',
+      palette: ['#1E1B4B', '#FDE047', '#E11D48', '#10B981', '#F97316'],
+      colorGrid,
+    },
+  });
+})();
+
 // ============================================================================
-// CHAPTER 4 — MIST & LANTERNS (8 Puzzles: Fogged ? / Σ Clues + Killer Cages)
+// CHAPTER 4 — MIST & LANTERNS (12 Puzzles: Fogged ? / Σ Clues + Killer Cages)
 // ============================================================================
 
 const ch4_1_lantern = (() => {
@@ -1428,8 +1820,202 @@ const ch4_8_crown = (() => {
   });
 })();
 
+const ch4_9_alchemist = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '......g......',
+      '..ggggggggg..',
+      '..g...g...g..',
+      '.c.c..g..c.c.',
+      '.c.c..g..c.c.',
+      'ppppp.g.ppppp',
+      '.ppp..g..ppp.',
+      '......g......',
+      '.....ggg.....',
+      '....ggggg....',
+      '...ggggggg...',
+      '..ggggggggg..',
+      '.............',
+    ],
+    { '.': 0, g: 1, c: 2, p: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch4_alchemist',
+    chapterId: 'ch4_fog_cages',
+    modeTag: 'fog_cages',
+    topology: { kind: 'square', width: 13, height: 13 },
+    bits,
+    fogLineIds: [
+      { id: 'row_2', mode: 'sum_only' },
+      { id: 'row_3', mode: 'sum_only' },
+      { id: 'row_4', mode: 'mask_first' },
+      { id: 'col_1', mode: 'sum_only' },
+      { id: 'col_3', mode: 'sum_only' },
+      { id: 'col_9', mode: 'sum_only' },
+      { id: 'col_11', mode: 'sum_only' },
+    ],
+    manualCages: [
+      { cells: [28, 40, 41] },
+      { cells: [36, 48, 49] },
+      { cells: [66, 67, 79, 80] },
+      { cells: [74, 75, 87, 88] },
+      { cells: [109, 110, 122, 123] },
+    ],
+    reveal: {
+      title: 'Alchemist Scales',
+      collection: 'Mist & Lanterns',
+      subtitle: 'Balanced brass pans weighed precisely through Σ sum clues',
+      palette: ['#1C1917', '#F59E0B', '#94A3B8', '#A855F7'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch4_10_astral_clock = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'gg..ggggg..gg',
+      'g.ggggggggg.g',
+      '..gg..y..gg..',
+      '.gg...y...gg.',
+      '.g....y....g.',
+      'gg....y.yy.gg',
+      'ggyyyyyyyy.gg',
+      'gg....yy...gg',
+      '.g....y....g.',
+      '.gg...y...gg.',
+      '..gg.....gg..',
+      'g.ggggggggg.g',
+      'gg..ggggg..gg',
+    ],
+    { '.': 0, g: 1, y: 2 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch4_astral_clock',
+    chapterId: 'ch4_fog_cages',
+    modeTag: 'fog_cages',
+    topology: { kind: 'square', width: 13, height: 13 },
+    bits,
+    fogLineIds: [
+      { id: 'row_3', mode: 'sum_only' },
+      { id: 'row_6', mode: 'mask_first' },
+      { id: 'row_9', mode: 'sum_only' },
+      { id: 'col_6', mode: 'sum_only' },
+    ],
+    manualCages: [
+      { cells: [28, 29, 41, 42] },
+      { cells: [35, 36, 48, 49] },
+      { cells: [73, 74, 86, 87] },
+      { cells: [119, 120, 132, 133] },
+      { cells: [125, 126, 138, 139] },
+    ],
+    reveal: {
+      title: 'Clocktower Dial',
+      collection: 'Mist & Lanterns',
+      subtitle: 'Gilded hands striking midnight behind veiled clue lines',
+      palette: ['#0F172A', '#D97706', '#FEF08A'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch4_11_rose_window = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '....ssssss....',
+      '..ssrrrrrrss..',
+      '.ssr..yy..rss.',
+      '.sr..yyyy..rs.',
+      'sr..yybbyy..rs',
+      'sr.yybbbbyy.rs',
+      'sr..yybbyy..rs',
+      'sr..yybbyy..rs',
+      'sr.yybbbbyy.rs',
+      'sr..yybbyy..rs',
+      '.sr..yyyy..rs.',
+      '.ssr..yy..rss.',
+      '..ssrrrrrrss..',
+      '....ssssss....',
+    ],
+    { '.': 0, s: 1, r: 2, y: 3, b: 4 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch4_rose_window',
+    chapterId: 'ch4_fog_cages',
+    modeTag: 'fog_cages',
+    topology: { kind: 'square', width: 14, height: 14 },
+    bits,
+    fogLineIds: [
+      { id: 'row_3', mode: 'sum_only' },
+      { id: 'row_5', mode: 'mask_first' },
+      { id: 'row_8', mode: 'sum_only' },
+      { id: 'col_5', mode: 'mask_first' },
+    ],
+    manualCages: [
+      { cells: [30, 31, 44, 45] },
+      { cells: [46, 47, 60, 61] },
+      { cells: [75, 76, 89, 90] },
+      { cells: [117, 118, 131, 132] },
+      { cells: [145, 146, 159, 160] },
+    ],
+    reveal: {
+      title: 'Sanctuary Rose Glass',
+      collection: 'Mist & Lanterns',
+      subtitle: 'Leaded ruby, amber & cobalt glass unlocked via sum cages',
+      palette: ['#090D16', '#475569', '#E11D48', '#FACC15', '#38BDF8'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch4_12_astrolabe = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '.....gg.....',
+      '...gggggg...',
+      '..gg....gg..',
+      '.gg..bb..gg.',
+      '.g..bbbb..g.',
+      'gg.bbyybb.gg',
+      'gg.bbyybb.gg',
+      '.g..bbbb..g.',
+      '.gg..bb..gg.',
+      '..gg....gg..',
+      '...gggggg...',
+      '....gggg....',
+    ],
+    { '.': 0, g: 1, b: 2, y: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch4_astrolabe',
+    chapterId: 'ch4_fog_cages',
+    modeTag: 'fog_cages',
+    topology: { kind: 'square', width: 12, height: 12 },
+    bits,
+    fogLineIds: [
+      { id: 'row_3', mode: 'sum_only' },
+      { id: 'row_5', mode: 'mask_first' },
+      { id: 'col_5', mode: 'sum_only' },
+      { id: 'col_6', mode: 'sum_only' },
+    ],
+    manualCages: [
+      { cells: [15, 16, 27, 28] },
+      { cells: [38, 39, 50, 51] },
+      { cells: [65, 66, 77, 78] },
+      { cells: [100, 101, 112, 113] },
+    ],
+    reveal: {
+      title: 'Mariner Astrolabe',
+      collection: 'Mist & Lanterns (Grandmaster Finale)',
+      subtitle: '22-wave cage-and-sum cascade revealing a brass celestial ring',
+      palette: ['#0F172A', '#F59E0B', '#0284C7', '#FEF08A'],
+      colorGrid,
+    },
+  });
+})();
+
 // ============================================================================
-// CHAPTER 5 — ARCHIPELAGO (8 Puzzles: Single Island + No 2×2 Solid Blocks)
+// CHAPTER 5 — ARCHIPELAGO (12 Puzzles: Single Island + No 2×2 Solid Blocks)
 // ============================================================================
 
 const ch5_1_coral = (() => {
@@ -1694,8 +2280,133 @@ const ch5_8_torus_atoll = (() => {
   });
 })();
 
+const ch5_9_swan = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      'bwwww',
+      '...w.',
+      '.www.',
+      '.w...',
+      'rrrrr',
+    ],
+    { '.': 0, b: 1, w: 2, r: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch5_swan',
+    chapterId: 'ch5_island',
+    modeTag: 'single_island',
+    topology: { kind: 'square', width: 5, height: 5 },
+    bits,
+    rules: { singleIsland: true, forbid2x2Filled: true },
+    reveal: {
+      title: 'Paper Swan Ripple',
+      collection: 'Archipelago',
+      subtitle: 'Gentle 5×5 introduction to Single Island & No-2×2 flow',
+      palette: ['#E0F2FE', '#F97316', '#FFFFFF', '#38BDF8'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch5_10_sprout = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '.gg...',
+      '..g.gg',
+      '..ggg.',
+      '..s...',
+      'pppppp',
+      '.p..p.',
+    ],
+    { '.': 0, g: 1, s: 2, p: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch5_sprout',
+    chapterId: 'ch5_island',
+    modeTag: 'single_island',
+    topology: { kind: 'square', width: 6, height: 6 },
+    bits,
+    rules: { singleIsland: true, forbid2x2Filled: true },
+    reveal: {
+      title: 'Terracotta Sprout',
+      collection: 'Archipelago',
+      subtitle: 'Twin spring leaves and clay pot connected by a slender stem',
+      palette: ['#FAF8F5', '#22C55E', '#15803D', '#C2410C'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch5_11_world_tree = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '.ggg..ggg.',
+      'gg.g..g.gg',
+      'g..gggg..g',
+      '.ggg..ggg.',
+      '...t..t...',
+      '..tttttt..',
+      '..t.t.....',
+      '....t.....',
+      '.tttttttt.',
+      'tt..t...tt',
+    ],
+    { '.': 0, g: 1, t: 2 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch5_world_tree',
+    chapterId: 'ch5_island',
+    modeTag: 'single_island',
+    topology: { kind: 'square', width: 10, height: 10 },
+    bits,
+    rules: { singleIsland: true, forbid2x2Filled: true },
+    reveal: {
+      title: 'Ancient Banyan',
+      collection: 'Archipelago',
+      subtitle: 'Aerial boughs and spreading roots woven with zero 2×2 blocks',
+      palette: ['#FEFCE8', '#16A34A', '#78350F'],
+      colorGrid,
+    },
+  });
+})();
+
+const ch5_12_kraken = (() => {
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '....pppp....',
+      '...pp..pp...',
+      '...p....p...',
+      '...pppppp...',
+      '..pp.p..pp..',
+      '.pp..p...pp.',
+      'pp...p....pp',
+      'p..ppp..ppp.',
+      'p..p....p..p',
+      'pp.p....p.pp',
+      '.ppp....ppp.',
+      '.p........p.',
+    ],
+    { '.': 0, p: 1 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch5_kraken',
+    chapterId: 'ch5_island',
+    modeTag: 'single_island',
+    topology: { kind: 'square', width: 12, height: 12 },
+    bits,
+    rules: { singleIsland: true, forbid2x2Filled: true },
+    reveal: {
+      title: 'Abyssal Octopus',
+      collection: 'Archipelago',
+      subtitle: 'Curling tentacles spanning 144 squares in one unbroken island',
+      palette: ['#083344', '#F43F5E'],
+      colorGrid,
+    },
+  });
+})();
+
 // ============================================================================
-// CHAPTER 6 — LIGHT & SHADOW (8 Puzzles: Dual-Grid Linked)
+// CHAPTER 6 — LIGHT & SHADOW (12 Puzzles: Dual-Grid Linked)
 // ============================================================================
 
 const ch6_1_tea = (() => {
@@ -2004,60 +2715,234 @@ const ch6_8_phoenix_frost = (() => {
   });
 })();
 
+const ch6_9_sailboat_gull = (() => {
+  const W = 8,
+    H = 8;
+  const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
+    [
+      '.gg...yy',
+      'g.g..yyy',
+      '....s.yy',
+      '...ss...',
+      '..sss...',
+      '.ssss...',
+      'bbbbbbbb',
+      '.bbbbbb.',
+    ],
+    new Set(['s', 'b']),
+    { '.': 0, s: 1, b: 2, g: 3, y: 4 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch6_sailboat_gull',
+    chapterId: 'ch6_dual',
+    modeTag: 'dual_linked',
+    topology: { kind: 'dual', width: W, height: H, linkMode: 'exclusive' },
+    bits: combinedBits,
+    reveal: {
+      title: 'Harbor Skiff & Sun',
+      collection: 'Light & Shadow',
+      subtitle: 'Sailing hull on Grid A beneath Grid B’s gull and morning sun',
+      palette: ['#E0F2FE', '#FFFFFF', '#0284C7', '#475569', '#FACC15'],
+      colorGrid: mergedColorGrid,
+      dualMergedPalette: ['#E0F2FE', '#FFFFFF', '#0284C7', '#475569', '#FACC15'],
+      dualMergedGrid: mergedColorGrid,
+    },
+  });
+})();
+
+const ch6_10_shrine_torii = (() => {
+  const W = 10,
+    H = 10;
+  const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
+    [
+      'p........p',
+      'pp.rrrr.pp',
+      '.rrrrrrrr.',
+      '..r.rr.r..',
+      '.rrrrrrrr.',
+      '..r....r..',
+      '..r.pp.r..',
+      '..r.pp.r..',
+      '.rr....rr.',
+      'ssrr..rrss',
+    ],
+    new Set(['r']),
+    { '.': 0, r: 1, p: 2, s: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch6_shrine_torii',
+    chapterId: 'ch6_dual',
+    modeTag: 'dual_linked',
+    topology: { kind: 'dual', width: W, height: H, linkMode: 'exclusive' },
+    bits: combinedBits,
+    reveal: {
+      title: 'Blossom Torii Gate',
+      collection: 'Light & Shadow',
+      subtitle: 'Vermilion shrine gate on Grid A framed by sakura petals on Grid B',
+      palette: ['#FFF1F2', '#DC2626', '#F472B6', '#64748B'],
+      colorGrid: mergedColorGrid,
+      dualMergedPalette: ['#FFF1F2', '#DC2626', '#F472B6', '#64748B'],
+      dualMergedGrid: mergedColorGrid,
+    },
+  });
+})();
+
+const ch6_11_bridge_moon = (() => {
+  const W = 9,
+    H = 9;
+  const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
+    [
+      '......mm.',
+      '.....mmm.',
+      '......mm.',
+      '..rrrrr..',
+      '.rr...rr.',
+      'rr.....rr',
+      'r..www..r',
+      '..wwwww..',
+      '.www.www.',
+    ],
+    new Set(['r']),
+    { '.': 0, r: 1, m: 2, w: 3 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch6_bridge_moon',
+    chapterId: 'ch6_dual',
+    modeTag: 'dual_linked',
+    topology: { kind: 'dual', width: W, height: H, linkMode: 'exclusive' },
+    bits: combinedBits,
+    reveal: {
+      title: 'Moonbridge Reflection',
+      collection: 'Light & Shadow',
+      subtitle: 'Arched garden footbridge spanning silver ripples under the moon',
+      palette: ['#0F172A', '#E11D48', '#FEF08A', '#38BDF8'],
+      colorGrid: mergedColorGrid,
+      dualMergedPalette: ['#0F172A', '#E11D48', '#FEF08A', '#38BDF8'],
+      dualMergedGrid: mergedColorGrid,
+    },
+  });
+})();
+
+const ch6_12_celestial_dragons = (() => {
+  const W = 11,
+    H = 11;
+  const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
+    [
+      '.aaa....gg.',
+      'aaaaa..gggg',
+      'aa..a....gg',
+      '.aa.....gg.',
+      '..aa.g.gg..',
+      '...aa.gg...',
+      '..gg..aaa..',
+      '.gg.....aa.',
+      'gg....a..aa',
+      'gggg..aaaaa',
+      '.ggg...aaa.',
+    ],
+    new Set(['a']),
+    { '.': 0, a: 1, g: 2 }
+  );
+  return buildVerifiedLevel({
+    id: 'ch6_celestial_dragons',
+    chapterId: 'ch6_dual',
+    modeTag: 'dual_linked',
+    topology: { kind: 'dual', width: W, height: H, linkMode: 'exclusive' },
+    bits: combinedBits,
+    reveal: {
+      title: 'Twin Dragons of Dawn',
+      collection: 'Light & Shadow (242-Cell Dual Finale)',
+      subtitle: 'Amber and emerald dragons spiraling around a shared sky',
+      palette: ['#090D16', '#F59E0B', '#10B981'],
+      colorGrid: mergedColorGrid,
+      dualMergedPalette: ['#090D16', '#F59E0B', '#10B981'],
+      dualMergedGrid: mergedColorGrid,
+    },
+  });
+})();
+
 export const BUILTIN_CAMPAIGN_LEVELS: EligramLevel[] = [
-  // Chapter 1 (9)
+  // Chapter 1 — Classic Grids (12: 4 Gentle, 2 Clever, 2 Tricky, 3 Expert, 1 Grandmaster)
   ch1_1_espresso,
   ch1_2_strawberry,
-  ch1_3_crane,
   ch1_4_toadstool,
-  ch1_5_monstera,
   ch1_6_sailboat,
+  ch1_5_monstera,
   ch1_7_calico,
+  ch1_10_ramen,
+  ch1_11_gramophone,
+  ch1_12_pagoda,
   ch1_8_campfire,
   ch1_9_observatory,
-  // Chapter 2 (8)
+  ch1_3_crane,
+
+  // Chapter 2 — Honeycomb (12: 7 Gentle, 2 Clever, 1 Tricky, 1 Expert, 1 Grandmaster)
   ch2_1_bee,
   ch2_2_tulip,
   ch2_3_ladybug,
   ch2_4_snowflake,
   ch2_5_emerald,
-  ch2_6_citrus,
   ch2_7_compass,
   ch2_8_turtle,
-  // Chapter 3 (8)
+  ch2_6_citrus,
+  ch2_9_nautilus,
+  ch2_10_phoenix_crest,
+  ch2_11_stained_rose,
+  ch2_12_astral_dragon,
+
+  // Chapter 3 — Wrap-Around (12: 2 Gentle, 2 Clever, 2 Tricky, 1 Expert, 5 Grandmaster)
+  ch3_9_compass_star,
   ch3_1_saturn,
   ch3_2_wreath,
-  ch3_3_jellyfish,
+  ch3_10_tidal_ring,
+  ch3_11_lotus_stream,
+  ch3_12_sky_lanterns,
   ch3_4_wave,
+  ch3_3_jellyfish,
   ch3_5_comet,
   ch3_6_vine,
   ch3_7_galaxy,
   ch3_8_aurora,
-  // Chapter 4 (8)
-  ch4_1_lantern,
+
+  // Chapter 4 — Hidden Clues (12: 2 Gentle, 4 Clever, 3 Tricky, 2 Expert, 1 Grandmaster)
   ch4_2_potion,
   ch4_3_hourglass,
+  ch4_1_lantern,
   ch4_4_rose,
   ch4_5_chest,
   ch4_6_owl,
   ch4_7_lighthouse,
   ch4_8_crown,
-  // Chapter 5 (8)
+  ch4_9_alchemist,
+  ch4_10_astral_clock,
+  ch4_11_rose_window,
+  ch4_12_astrolabe,
+
+  // Chapter 5 — Single Island (12: 1 Gentle, 1 Clever, 6 Tricky, 2 Expert, 2 Grandmaster)
+  ch5_9_swan,
+  ch5_10_sprout,
   ch5_1_coral,
   ch5_2_anchor,
   ch5_3_cactus,
   ch5_4_bonsai,
   ch5_5_seahorse,
   ch5_6_stag,
+  ch5_11_world_tree,
   ch5_7_dragon,
+  ch5_12_kraken,
   ch5_8_torus_atoll,
-  // Chapter 6 (8)
+
+  // Chapter 6 — Dual Grids (12: 3 Gentle, 3 Clever, 2 Tricky, 2 Expert, 2 Grandmaster)
   ch6_1_tea,
   ch6_2_sun_moon,
   ch6_3_key_lock,
-  ch6_4_twin_koi,
   ch6_5_butterflies,
+  ch6_9_sailboat_gull,
   ch6_6_crowns,
+  ch6_4_twin_koi,
   ch6_7_alpine,
+  ch6_10_shrine_torii,
   ch6_8_phoenix_frost,
+  ch6_11_bridge_moon,
+  ch6_12_celestial_dragons,
 ].map((lvl, idx) => ({ ...lvl, order: idx + 1 }));

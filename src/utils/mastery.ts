@@ -134,11 +134,19 @@ export function repairTimerLeakProgress(
     const curBest = prog.bestSeconds;
 
     const leakedFromPrev =
-      origPrevProg !== undefined &&
       curBest !== undefined &&
       curBest < realElapsed &&
-      (curBest === origPrevProg.elapsedSeconds ||
-        curBest === origPrevProg.bestSeconds);
+      ((origPrevProg !== undefined &&
+        (curBest === origPrevProg.elapsedSeconds ||
+          curBest === origPrevProg.bestSeconds)) ||
+        (curBest * 2 <= realElapsed &&
+          Object.entries(progressByLevel).some(
+            ([otherId, otherProg]) =>
+              otherId !== levelId &&
+              otherProg?.status === 'solved' &&
+              (otherProg.elapsedSeconds === curBest ||
+                otherProg.bestSeconds === curBest)
+          )));
 
     const impossiblyFastGhost =
       lvl !== undefined &&

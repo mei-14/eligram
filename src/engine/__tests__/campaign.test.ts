@@ -19,8 +19,32 @@ import {
 } from '../../storage/saveStore';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
-  it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing', () => {
-    expect(BUILTIN_CAMPAIGN_LEVELS.length).toBe(49);
+  it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing and balanced chapter difficulty', () => {
+    expect(BUILTIN_CAMPAIGN_LEVELS.length).toBe(72);
+
+    const chapterIds = [
+      'ch1_classics',
+      'ch2_hex',
+      'ch3_torus',
+      'ch4_fog_cages',
+      'ch5_island',
+      'ch6_dual',
+    ];
+    for (const chId of chapterIds) {
+      const chLevels = BUILTIN_CAMPAIGN_LEVELS.filter((l) => l.chapterId === chId);
+      expect(chLevels.length, `${chId} must have 12 puzzles`).toBe(12);
+      const distinctTiers = new Set(chLevels.map((l) => l.difficulty.maxTier));
+      expect(
+        distinctTiers.size,
+        `${chId} must span all 5 difficulty tiers (T1..T5)`
+      ).toBe(5);
+      for (let i = 1; i < chLevels.length; i++) {
+        expect(
+          chLevels[i].difficulty.maxTier,
+          `${chId} must be ordered smoothly from easiest to hardest (${chLevels[i - 1].id} -> ${chLevels[i].id})`
+        ).toBeGreaterThanOrEqual(chLevels[i - 1].difficulty.maxTier);
+      }
+    }
 
     for (const level of BUILTIN_CAMPAIGN_LEVELS) {
       const report = solvePuzzle(level, undefined, 5);
