@@ -620,4 +620,49 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     expect(streaks.bestStreak).toBe(3);
     expect(streaks.solvedToday).toBe(true);
   });
+
+  it('strictly excludes disabled puzzle types and difficulty tiers in Unlimited Mode while preserving seed replay', () => {
+    const excludedModes: GeneratableMode[] = [
+      'hex',
+      'torus',
+      'fog_cages',
+      'dual_linked',
+    ];
+    const excludedTiers: (1 | 2 | 3 | 4 | 5)[] = [1, 4, 5];
+
+    for (let i = 0; i < 8; i++) {
+      const rolled = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: 'random',
+        tier: 'random',
+        excludedModes,
+        excludedTiers,
+      });
+
+      expect(excludedModes.includes(rolled.resolvedMode)).toBe(false);
+      expect(['standard', 'single_island']).toContain(rolled.resolvedMode);
+      expect(excludedTiers.includes(rolled.level.difficulty.maxTier)).toBe(
+        false
+      );
+      expect([2, 3]).toContain(rolled.level.difficulty.maxTier);
+
+      // Shared seed still reproduces exact same solution without needing exclusion prefs
+      const replayed = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        seedCode: rolled.seedCode,
+      });
+      expect(replayed.level.solutionHash).toBe(rolled.level.solutionHash);
+    }
+
+    // Extreme single-remaining tier + mode check (Dual T1 Gentle only)
+    const gentleDualOnly = generateVerifiedPuzzle({
+      kind: 'unlimited',
+      mode: 'random',
+      tier: 'random',
+      excludedModes: ['standard', 'hex', 'torus', 'fog_cages', 'single_island'],
+      excludedTiers: [2, 3, 4, 5],
+    });
+    expect(gentleDualOnly.resolvedMode).toBe('dual_linked');
+    expect(gentleDualOnly.level.difficulty.maxTier).toBe(1);
+  });
 });

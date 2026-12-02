@@ -16,7 +16,11 @@ import {
   isChapterUnlocked,
 } from '../tutorial/interactiveTutorials';
 import {
+  ALL_DIFFICULTY_TIERS,
+  ALL_GENERATABLE_MODES,
+  GeneratableMode,
   MODE_DISPLAY_LABELS,
+  UnlimitedDifficultyTier,
   UnlimitedModeChoice,
   UnlimitedTierChoice,
   getDailyScheduleForDate,
@@ -46,6 +50,8 @@ import {
   Trophy,
   RotateCcw,
   Eye,
+  Ban,
+  Check,
 } from 'lucide-react';
 
 interface ScrapbookHubProps {
@@ -60,14 +66,21 @@ interface ScrapbookHubProps {
   onStartUnlimited: (opts: {
     mode: UnlimitedModeChoice;
     tier: UnlimitedTierChoice;
+    excludedModes?: GeneratableMode[];
+    excludedTiers?: UnlimitedDifficultyTier[];
     seedCode?: string;
     resumeActive?: boolean;
   }) => void;
   generatingArena?: 'daily' | 'unlimited' | null;
   unlimitedMode: UnlimitedModeChoice;
   unlimitedTier: UnlimitedTierChoice;
+  excludedUnlimitedModes: GeneratableMode[];
+  excludedUnlimitedTiers: UnlimitedDifficultyTier[];
   onChangeUnlimitedMode: (mode: UnlimitedModeChoice) => void;
   onChangeUnlimitedTier: (tier: UnlimitedTierChoice) => void;
+  onToggleExcludeMode: (mode: GeneratableMode) => boolean;
+  onToggleExcludeTier: (tier: UnlimitedDifficultyTier) => boolean;
+  onClearUnlimitedExclusions: (scope?: 'modes' | 'tiers' | 'all') => void;
   onOpenStudio: () => void;
   onOpenCommunity: () => void;
   onEditCustomLevel: (level: EligramLevel) => void;
@@ -103,8 +116,13 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   generatingArena = null,
   unlimitedMode,
   unlimitedTier,
+  excludedUnlimitedModes,
+  excludedUnlimitedTiers,
   onChangeUnlimitedMode,
   onChangeUnlimitedTier,
+  onToggleExcludeMode,
+  onToggleExcludeTier,
+  onClearUnlimitedExclusions,
   onOpenStudio,
   onOpenCommunity,
   onEditCustomLevel,
@@ -116,7 +134,22 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [seedInput, setSeedInput] = useState<string>('');
+  const [isExcluding, setIsExcluding] = useState<boolean>(false);
+  const [excludeWarning, setExcludeWarning] = useState<string | null>(null);
   const [utcNow, setUtcNow] = useState<Date>(() => new Date());
+
+  const totalExcludedCount =
+    excludedUnlimitedModes.length + excludedUnlimitedTiers.length;
+
+  const flashExcludeWarning = (msg: string) => {
+    setExcludeWarning(msg);
+  };
+
+  useEffect(() => {
+    if (!excludeWarning) return;
+    const timer = setTimeout(() => setExcludeWarning(null), 2600);
+    return () => clearTimeout(timer);
+  }, [excludeWarning]);
 
   useEffect(() => {
     const t = setInterval(() => setUtcNow(new Date()), 1000);
@@ -474,15 +507,57 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 )}
               </div>
 
-              {/* Right Card: Unlimited Mode (3-Heart Survival + Mode/Tier + Seed Sharing) */}
+              {/* Right Card: Unlimited Mode (3-Heart Survival + Mode/Tier Exclude + Seed Sharing) */}
               <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 shadow-sm flex flex-col justify-between gap-2.5">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-500/15 text-[var(--cage-2)] text-[11px] font-bold">
                         <InfinityIcon className="w-3.5 h-3.5" />
                         Unlimited • 3 Hearts
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExcluding((v) => !v);
+                          setExcludeWarning(null);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold transition ${
+                          isExcluding
+                            ? 'bg-rose-600 text-white shadow-sm'
+                            : totalExcludedCount > 0
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 hover:bg-rose-500/20'
+                            : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border border-[var(--paper-border)]'
+                        }`}
+                        title="Exclude specific puzzle types or difficulty tiers from Random runs"
+                      >
+                        {isExcluding ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            Done
+                          </>
+                        ) : (
+                          <>
+                            <Ban className="w-3 h-3" />
+                            {totalExcludedCount > 0
+                              ? `Exclude (${totalExcludedCount})`
+                              : 'Exclude'}
+                          </>
+                        )}
+                      </button>
+                      {totalExcludedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClearUnlimitedExclusions('all');
+                            setExcludeWarning(null);
+                          }}
+                          className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline px-1"
+                          title="Re-enable all excluded puzzle types and tiers"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
                       <Trophy className="w-3 h-3" />
@@ -490,59 +565,209 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                     </span>
                   </div>
 
+                  {(isExcluding || excludeWarning) && (
+                    <div
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
+                        excludeWarning
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {excludeWarning
+                        ? excludeWarning
+                        : 'Tap any puzzle type or tier below to exclude or re-include it in Random runs.'}
+                    </div>
+                  )}
+
                   {/* Mode Selector Pills */}
                   <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isExcluding) {
+                          onClearUnlimitedExclusions('modes');
+                          setExcludeWarning(null);
+                        } else {
+                          onChangeUnlimitedMode('random');
+                        }
+                      }}
+                      title={
+                        isExcluding
+                          ? 'Re-enable all 6 puzzle types'
+                          : 'Roll from enabled puzzle types'
+                      }
+                      className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                        isExcluding
+                          ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-[var(--paper-border)] hover:bg-[var(--paper-surface)]'
+                          : unlimitedMode === 'random'
+                          ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-transparent'
+                          : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border-transparent'
+                      }`}
+                    >
+                      {excludedUnlimitedModes.length > 0
+                        ? `Mix (${ALL_GENERATABLE_MODES.length - excludedUnlimitedModes.length}/${ALL_GENERATABLE_MODES.length})`
+                        : 'Random Mix'}
+                    </button>
                     {(
                       [
-                        ['random', 'Random Mix'],
                         ['standard', 'Classic'],
                         ['hex', 'Hex'],
                         ['torus', 'Torus ↻'],
                         ['fog_cages', 'Fog+Cages'],
                         ['single_island', 'Island'],
                         ['dual_linked', 'Dual'],
-                      ] as [UnlimitedModeChoice, string][]
-                    ).map(([mKey, label]) => (
-                      <button
-                        key={mKey}
-                        type="button"
-                        onClick={() => onChangeUnlimitedMode(mKey)}
-                        className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                          unlimitedMode === mKey
-                            ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
-                            : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                      ] as [GeneratableMode, string][]
+                    ).map(([mKey, label]) => {
+                      const isModeExcluded =
+                        excludedUnlimitedModes.includes(mKey);
+                      return (
+                        <button
+                          key={mKey}
+                          type="button"
+                          onClick={() => {
+                            if (isExcluding || isModeExcluded) {
+                              const ok = onToggleExcludeMode(mKey);
+                              if (!ok) {
+                                flashExcludeWarning(
+                                  'Keep at least 1 puzzle type enabled.'
+                                );
+                              } else {
+                                setExcludeWarning(null);
+                              }
+                            } else {
+                              onChangeUnlimitedMode(mKey);
+                            }
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            const ok = onToggleExcludeMode(mKey);
+                            if (!ok) {
+                              flashExcludeWarning(
+                                'Keep at least 1 puzzle type enabled.'
+                              );
+                            } else {
+                              setExcludeWarning(null);
+                            }
+                          }}
+                          title={
+                            isModeExcluded
+                              ? `${label} excluded — tap to re-include`
+                              : isExcluding
+                              ? `Tap to exclude ${label}`
+                              : `Play ${label} only (or tap Exclude / right-click to exclude)`
+                          }
+                          className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                            isModeExcluded
+                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 line-through'
+                              : isExcluding
+                              ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-dashed border-rose-500/45 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                              : unlimitedMode === mKey
+                              ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] border-transparent'
+                              : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border-transparent'
+                          }`}
+                        >
+                          {isModeExcluded && (
+                            <Ban className="w-2.5 h-2.5 shrink-0" />
+                          )}
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {/* Difficulty Tier Selector Pills */}
                   <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isExcluding) {
+                          onClearUnlimitedExclusions('tiers');
+                          setExcludeWarning(null);
+                        } else {
+                          onChangeUnlimitedTier('random');
+                        }
+                      }}
+                      title={
+                        isExcluding
+                          ? 'Re-enable all 5 difficulty tiers'
+                          : 'Roll from enabled difficulty tiers'
+                      }
+                      className={`shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                        isExcluding
+                          ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-[var(--paper-border)] hover:bg-[var(--paper-surface)]'
+                          : unlimitedTier === 'random'
+                          ? 'bg-teal-600 text-white border-transparent'
+                          : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border-transparent'
+                      }`}
+                    >
+                      {excludedUnlimitedTiers.length > 0
+                        ? `Tier (${ALL_DIFFICULTY_TIERS.length - excludedUnlimitedTiers.length}/${ALL_DIFFICULTY_TIERS.length})`
+                        : 'Random Tier'}
+                    </button>
                     {(
                       [
-                        ['random', 'Random Tier'],
                         [1, 'T1 Gentle'],
                         [2, 'T2 Clever'],
                         [3, 'T3 Tricky'],
                         [4, 'T4 Expert'],
                         [5, 'T5 Grandmaster'],
-                      ] as [UnlimitedTierChoice, string][]
-                    ).map(([tKey, label]) => (
-                      <button
-                        key={String(tKey)}
-                        type="button"
-                        onClick={() => onChangeUnlimitedTier(tKey)}
-                        className={`shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
-                          unlimitedTier === tKey
-                            ? 'bg-teal-600 text-white'
-                            : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                      ] as [UnlimitedDifficultyTier, string][]
+                    ).map(([tKey, label]) => {
+                      const isTierExcluded =
+                        excludedUnlimitedTiers.includes(tKey);
+                      return (
+                        <button
+                          key={String(tKey)}
+                          type="button"
+                          onClick={() => {
+                            if (isExcluding || isTierExcluded) {
+                              const ok = onToggleExcludeTier(tKey);
+                              if (!ok) {
+                                flashExcludeWarning(
+                                  'Keep at least 1 difficulty tier enabled.'
+                                );
+                              } else {
+                                setExcludeWarning(null);
+                              }
+                            } else {
+                              onChangeUnlimitedTier(tKey);
+                            }
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            const ok = onToggleExcludeTier(tKey);
+                            if (!ok) {
+                              flashExcludeWarning(
+                                'Keep at least 1 difficulty tier enabled.'
+                              );
+                            } else {
+                              setExcludeWarning(null);
+                            }
+                          }}
+                          title={
+                            isTierExcluded
+                              ? `${label} excluded — tap to re-include`
+                              : isExcluding
+                              ? `Tap to exclude ${label}`
+                              : `Play ${label} only (or tap Exclude / right-click to exclude)`
+                          }
+                          className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                            isTierExcluded
+                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 line-through'
+                              : isExcluding
+                              ? 'bg-[var(--paper-elevated)] text-[var(--ink-primary)] border-dashed border-rose-500/45 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                              : unlimitedTier === tKey
+                              ? 'bg-teal-600 text-white border-transparent'
+                              : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border-transparent'
+                          }`}
+                        >
+                          {isTierExcluded && (
+                            <Ban className="w-2.5 h-2.5 shrink-0" />
+                          )}
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -560,13 +785,16 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setIsExcluding(false);
                           onStartUnlimited({
                             mode: unlimitedMode,
                             tier: unlimitedTier,
+                            excludedModes: excludedUnlimitedModes,
+                            excludedTiers: excludedUnlimitedTiers,
                             resumeActive: true,
-                          })
-                        }
+                          });
+                        }}
                         disabled={generatingArena !== null}
                         className="px-3 py-2 rounded-xl border border-[var(--accent-primary)] text-[var(--accent-primary)] text-xs font-bold hover:bg-teal-500/10 disabled:opacity-50 transition"
                         title={`Resume current run (${saveState.activeUnlimitedSession.runScore} cleared, ${saveState.activeUnlimitedSession.heartsLeft} hearts left)`}
@@ -576,12 +804,15 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setIsExcluding(false);
                           onStartUnlimited({
                             mode: unlimitedMode,
                             tier: unlimitedTier,
-                          })
-                        }
+                            excludedModes: excludedUnlimitedModes,
+                            excludedTiers: excludedUnlimitedTiers,
+                          });
+                        }}
                         disabled={generatingArena !== null}
                         className="px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-50 transition"
                       >
@@ -594,10 +825,13 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setIsExcluding(false);
                         const trimmed = seedInput.trim();
                         onStartUnlimited({
                           mode: unlimitedMode,
                           tier: unlimitedTier,
+                          excludedModes: excludedUnlimitedModes,
+                          excludedTiers: excludedUnlimitedTiers,
                           seedCode: trimmed || undefined,
                         });
                         if (trimmed) setSeedInput('');

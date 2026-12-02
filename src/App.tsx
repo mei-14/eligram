@@ -23,6 +23,10 @@ import {
   repairTimerLeakProgress,
 } from './utils/mastery';
 import {
+  ALL_DIFFICULTY_TIERS,
+  ALL_GENERATABLE_MODES,
+  GeneratableMode,
+  UnlimitedDifficultyTier,
   UnlimitedModeChoice,
   UnlimitedTierChoice,
   getTodayUtcDateString,
@@ -79,14 +83,19 @@ export const App: React.FC = () => {
   const [loaded, setLoaded] = useState(false);
   const [screen, setScreen] = useState<ActiveScreen>({ view: 'hub' });
   const [selectedChapterId, setSelectedChapterId] = useState<string>('all');
-  const [unlimitedMode, setUnlimitedMode] =
-    useState<UnlimitedModeChoice>('random');
-  const [unlimitedTier, setUnlimitedTier] =
-    useState<UnlimitedTierChoice>('random');
   const [generatingArena, setGeneratingArena] = useState<
     'daily' | 'unlimited' | null
   >(null);
   const [showSaveSync, setShowSaveSync] = useState(false);
+
+  const unlimitedMode: UnlimitedModeChoice =
+    saveState.unlimitedPrefs?.mode ?? 'random';
+  const unlimitedTier: UnlimitedTierChoice =
+    saveState.unlimitedPrefs?.tier ?? 'random';
+  const excludedUnlimitedModes: GeneratableMode[] =
+    saveState.unlimitedPrefs?.excludedModes ?? [];
+  const excludedUnlimitedTiers: UnlimitedDifficultyTier[] =
+    saveState.unlimitedPrefs?.excludedTiers ?? [];
 
   const dailyLevelCacheRef = useRef<Map<string, EligramLevel>>(new Map());
 
@@ -492,10 +501,166 @@ export const App: React.FC = () => {
     []
   );
 
+  const handleChangeUnlimitedMode = useCallback((nextMode: UnlimitedModeChoice) => {
+    setSaveState((prev) => {
+      const cur = prev.unlimitedPrefs ?? {
+        mode: 'random' as UnlimitedModeChoice,
+        tier: 'random' as UnlimitedTierChoice,
+        excludedModes: [],
+        excludedTiers: [],
+      };
+      const nextExcluded =
+        nextMode === 'random'
+          ? cur.excludedModes
+          : cur.excludedModes.filter((m) => m !== nextMode);
+      return {
+        ...prev,
+        unlimitedPrefs: {
+          ...cur,
+          mode: nextMode,
+          excludedModes: nextExcluded,
+        },
+      };
+    });
+  }, []);
+
+  const handleChangeUnlimitedTier = useCallback((nextTier: UnlimitedTierChoice) => {
+    setSaveState((prev) => {
+      const cur = prev.unlimitedPrefs ?? {
+        mode: 'random' as UnlimitedModeChoice,
+        tier: 'random' as UnlimitedTierChoice,
+        excludedModes: [],
+        excludedTiers: [],
+      };
+      const nextExcluded =
+        nextTier === 'random'
+          ? cur.excludedTiers
+          : cur.excludedTiers.filter((t) => t !== nextTier);
+      return {
+        ...prev,
+        unlimitedPrefs: {
+          ...cur,
+          tier: nextTier,
+          excludedTiers: nextExcluded,
+        },
+      };
+    });
+  }, []);
+
+  const handleToggleExcludeMode = useCallback(
+    (targetMode: GeneratableMode): boolean => {
+      const curExcluded =
+        latestSaveRef.current.unlimitedPrefs?.excludedModes ?? [];
+      const alreadyExcluded = curExcluded.includes(targetMode);
+      if (
+        !alreadyExcluded &&
+        curExcluded.length >= ALL_GENERATABLE_MODES.length - 1
+      ) {
+        return false;
+      }
+
+      setSaveState((prev) => {
+        const cur = prev.unlimitedPrefs ?? {
+          mode: 'random' as UnlimitedModeChoice,
+          tier: 'random' as UnlimitedTierChoice,
+          excludedModes: [],
+          excludedTiers: [],
+        };
+        const exists = cur.excludedModes.includes(targetMode);
+        if (
+          !exists &&
+          cur.excludedModes.length >= ALL_GENERATABLE_MODES.length - 1
+        ) {
+          return prev;
+        }
+        const nextExcluded = exists
+          ? cur.excludedModes.filter((m) => m !== targetMode)
+          : [...cur.excludedModes, targetMode];
+        return {
+          ...prev,
+          unlimitedPrefs: {
+            ...cur,
+            mode: exists ? cur.mode : 'random',
+            excludedModes: nextExcluded,
+          },
+        };
+      });
+      return true;
+    },
+    []
+  );
+
+  const handleToggleExcludeTier = useCallback(
+    (targetTier: UnlimitedDifficultyTier): boolean => {
+      const curExcluded =
+        latestSaveRef.current.unlimitedPrefs?.excludedTiers ?? [];
+      const alreadyExcluded = curExcluded.includes(targetTier);
+      if (
+        !alreadyExcluded &&
+        curExcluded.length >= ALL_DIFFICULTY_TIERS.length - 1
+      ) {
+        return false;
+      }
+
+      setSaveState((prev) => {
+        const cur = prev.unlimitedPrefs ?? {
+          mode: 'random' as UnlimitedModeChoice,
+          tier: 'random' as UnlimitedTierChoice,
+          excludedModes: [],
+          excludedTiers: [],
+        };
+        const exists = cur.excludedTiers.includes(targetTier);
+        if (
+          !exists &&
+          cur.excludedTiers.length >= ALL_DIFFICULTY_TIERS.length - 1
+        ) {
+          return prev;
+        }
+        const nextExcluded = exists
+          ? cur.excludedTiers.filter((t) => t !== targetTier)
+          : [...cur.excludedTiers, targetTier];
+        return {
+          ...prev,
+          unlimitedPrefs: {
+            ...cur,
+            tier: exists ? cur.tier : 'random',
+            excludedTiers: nextExcluded,
+          },
+        };
+      });
+      return true;
+    },
+    []
+  );
+
+  const handleClearUnlimitedExclusions = useCallback(
+    (scope: 'modes' | 'tiers' | 'all' = 'all') => {
+      setSaveState((prev) => {
+        const cur = prev.unlimitedPrefs ?? {
+          mode: 'random' as UnlimitedModeChoice,
+          tier: 'random' as UnlimitedTierChoice,
+          excludedModes: [],
+          excludedTiers: [],
+        };
+        return {
+          ...prev,
+          unlimitedPrefs: {
+            ...cur,
+            excludedModes: scope === 'tiers' ? cur.excludedModes : [],
+            excludedTiers: scope === 'modes' ? cur.excludedTiers : [],
+          },
+        };
+      });
+    },
+    []
+  );
+
   const handleStartUnlimited = useCallback(
     async (opts: {
       mode: UnlimitedModeChoice;
       tier: UnlimitedTierChoice;
+      excludedModes?: GeneratableMode[];
+      excludedTiers?: UnlimitedDifficultyTier[];
       seedCode?: string;
       resumeActive?: boolean;
       continueRun?: boolean;
@@ -521,6 +686,7 @@ export const App: React.FC = () => {
         ? curSess.heartsLeft ?? 3
         : 3;
       const startRunScore = carrySession ? curSess.runScore ?? 0 : 0;
+      const curPrefs = latestSaveRef.current.unlimitedPrefs;
 
       setGeneratingArena('unlimited');
       try {
@@ -529,6 +695,8 @@ export const App: React.FC = () => {
           kind: 'unlimited',
           mode: opts.mode,
           tier: opts.tier,
+          excludedModes: opts.excludedModes ?? curPrefs?.excludedModes ?? [],
+          excludedTiers: opts.excludedTiers ?? curPrefs?.excludedTiers ?? [],
           seedCode: opts.seedCode,
         });
         setSaveState((prev) => ({
@@ -846,6 +1014,8 @@ export const App: React.FC = () => {
               void handleStartUnlimited({
                 mode: unlimitedMode,
                 tier: unlimitedTier,
+                excludedModes: excludedUnlimitedModes,
+                excludedTiers: excludedUnlimitedTiers,
               });
             }}
             onMarkTutorialSeen={handleMarkTutorialSeen}
@@ -876,6 +1046,8 @@ export const App: React.FC = () => {
                     void handleStartUnlimited({
                       mode: unlimitedMode,
                       tier: unlimitedTier,
+                      excludedModes: excludedUnlimitedModes,
+                      excludedTiers: excludedUnlimitedTiers,
                       continueRun: true,
                     });
                   }
@@ -939,8 +1111,13 @@ export const App: React.FC = () => {
         generatingArena={generatingArena}
         unlimitedMode={unlimitedMode}
         unlimitedTier={unlimitedTier}
-        onChangeUnlimitedMode={setUnlimitedMode}
-        onChangeUnlimitedTier={setUnlimitedTier}
+        excludedUnlimitedModes={excludedUnlimitedModes}
+        excludedUnlimitedTiers={excludedUnlimitedTiers}
+        onChangeUnlimitedMode={handleChangeUnlimitedMode}
+        onChangeUnlimitedTier={handleChangeUnlimitedTier}
+        onToggleExcludeMode={handleToggleExcludeMode}
+        onToggleExcludeTier={handleToggleExcludeTier}
+        onClearUnlimitedExclusions={handleClearUnlimitedExclusions}
         onOpenStudio={() => setScreen({ view: 'studio' })}
         onOpenCommunity={() => setScreen({ view: 'community' })}
         onEditCustomLevel={(lvl) =>

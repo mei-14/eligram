@@ -17,9 +17,12 @@ import {
 import { solvePuzzle } from './solver';
 import { getLevelParSeconds } from '../utils/mastery';
 import {
+  ALL_DIFFICULTY_TIERS,
+  ALL_GENERATABLE_MODES,
   GeneratableMode,
   GeneratePuzzleOptions,
   MODE_DISPLAY_LABELS,
+  UnlimitedDifficultyTier,
   UnlimitedModeChoice,
   UnlimitedTierChoice,
   getDailyScheduleForDate,
@@ -29,10 +32,13 @@ import {
 export type {
   GeneratableMode,
   GeneratePuzzleOptions,
+  UnlimitedDifficultyTier,
   UnlimitedModeChoice,
   UnlimitedTierChoice,
 };
 export {
+  ALL_DIFFICULTY_TIERS,
+  ALL_GENERATABLE_MODES,
   MODE_DISPLAY_LABELS,
   getDailyScheduleForDate,
   getTodayUtcDateString,
@@ -249,7 +255,7 @@ function buildStandardCandidate(
     2: 8,
     3: 10,
     4: 12,
-    5: 13,
+    5: 15,
   };
   const S = sizes[tier];
   const density =
@@ -297,7 +303,7 @@ function buildHexCandidate(
     2: 4,
     3: 5,
     4: 6,
-    5: 6,
+    5: 7,
   };
   const radius = radii[tier];
   const topology: TopologySpec = { kind: 'hex', radius };
@@ -472,11 +478,11 @@ function buildDualCandidate(
   rng: () => number
 ): { topology: TopologySpec; bits: number[]; rules: GlobalRules } {
   const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 6,
+    1: 5,
     2: 7,
     3: 8,
     4: 9,
-    5: 10,
+    5: 11,
   };
   const S = sizes[tier];
   const N = S * S;
@@ -484,7 +490,8 @@ function buildDualCandidate(
     tier >= 3 && rng() < 0.45 ? 'combined_sum' : 'exclusive';
   const bits = new Array(2 * N).fill(0);
 
-  const totalDensity = tier === 1 ? 0.68 : tier === 2 ? 0.60 : tier === 3 ? 0.54 : 0.48;
+  const totalDensity =
+    tier === 1 ? 0.74 : tier === 2 ? 0.60 : tier === 3 ? 0.54 : tier === 4 ? 0.48 : 0.43;
   const splitAngle = rng() * Math.PI * 2;
   const dx = Math.cos(splitAngle);
   const dy = Math.sin(splitAngle);
@@ -502,6 +509,16 @@ function buildDualCandidate(
       } else {
         bits[N + idx] = 1;
       }
+    }
+  }
+
+  if (tier === 1) {
+    // Anchor full top row on Grid A and full bottom row on Grid B for genuine T1 Gentle Dual
+    for (let c = 0; c < S; c++) {
+      bits[0 * S + c] = 1;
+      bits[N + 0 * S + c] = 0;
+      bits[(S - 1) * S + c] = 0;
+      bits[N + (S - 1) * S + c] = 1;
     }
   }
 
@@ -534,16 +551,16 @@ function buildFogCagesLevel(
   rng: () => number
 ): { level: EligramLevel; bits: number[] } | null {
   const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 7,
+    1: 6,
     2: 8,
     3: 9,
     4: 11,
-    5: 12,
+    5: 14,
   };
   const S = sizes[tier];
   const topology: TopologySpec = { kind: 'square', width: S, height: S };
   const graph = buildTopologyGraph(topology);
-  const density = tier <= 2 ? 0.58 : tier === 3 ? 0.50 : 0.44;
+  const density = tier === 1 ? 0.66 : tier === 2 ? 0.58 : tier === 3 ? 0.50 : tier === 4 ? 0.44 : 0.38;
   const bits = new Array(S * S).fill(0);
 
   for (let r = 0; r < S; r++) {
@@ -553,12 +570,18 @@ function buildFogCagesLevel(
       bits[r * S + (S - 1 - c)] = rng() < 0.8 ? on : rng() < density ? 1 : 0;
     }
   }
+  if (tier === 1) {
+    for (let c = 0; c < S; c++) {
+      bits[0 * S + c] = 1;
+      bits[(S - 1) * S + c] = 1;
+    }
+  }
   ensureNoZeroSquareLines(bits, S, S, rng);
 
-  // Place 4..5 non-overlapping 2x2 cages
+  // Place non-overlapping 2x2 cages
   const usedCells = new Set<number>();
   const rawCages: { cells: number[]; value: number }[] = [];
-  const targetCages = tier <= 2 ? 4 : 5;
+  const targetCages = tier === 1 ? 2 : tier === 2 ? 4 : 5;
   for (let tries = 0; tries < 50 && rawCages.length < targetCages; tries++) {
     const r = Math.floor(rng() * (S - 1));
     const c = Math.floor(rng() * (S - 1));
@@ -615,8 +638,9 @@ function buildFogCagesLevel(
   }
   if (!rep.solved) return null;
 
-  // Greedily fog 3..6 lines while preserving 100% zero-guess solvability!
-  const targetFogCount = tier === 1 ? 2 : tier === 2 ? 3 : tier === 3 ? 4 : 6;
+  // Greedily fog 1..7 lines while preserving 100% zero-guess solvability!
+  const targetFogCount =
+    tier === 1 ? 1 : tier === 2 ? 3 : tier === 3 ? 4 : tier === 4 ? 6 : 7;
   const lineOrder = lines.map((_, idx) => idx);
   for (let i = lineOrder.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -836,179 +860,230 @@ function buildRevealForGenerated(
   };
 }
 
-export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
-  level: EligramLevel;
-  seedCode: string;
-  resolvedMode: GeneratableMode;
-} {
-  let resolvedMode: GeneratableMode;
-  let targetTier: 1 | 2 | 3 | 4 | 5 | 'random';
-  let seedCode: string;
-  let baseSeedStr: string;
-  let levelId: string;
-  let collectionLabel: string;
-  let subtitleLabel: string;
-
-  if (opts.kind === 'daily') {
-    const dateStr = opts.dailyDate || getTodayUtcDateString();
-    const sched = getDailyScheduleForDate(dateStr);
-    resolvedMode = sched.mode;
-    targetTier = sched.targetTier;
-    seedCode = `DAILY-${dateStr}`;
-    baseSeedStr = `eligram_daily_v1:${dateStr}:${resolvedMode}`;
-    levelId = `daily_${dateStr}`;
-    collectionLabel = `Daily Puzzle • ${dateStr}`;
-    subtitleLabel = `${sched.dayTheme} • ${MODE_DISPLAY_LABELS[resolvedMode]}`;
-  } else {
-    const parsed = opts.seedCode
-      ? parseUnlimitedSeedCode(opts.seedCode)
-      : { token: randomSeedToken() };
-    const tokenRng = createMulberry32(hashSeedString(`tok:${parsed.token}`));
-    const allModes: GeneratableMode[] = [
+function buildCandidateForMode(
+  levelId: string,
+  resolvedMode: GeneratableMode,
+  tier: 1 | 2 | 3 | 4 | 5,
+  rng: () => number
+): { level: EligramLevel; bits: number[] } | null {
+  if (resolvedMode === 'fog_cages') {
+    return buildFogCagesLevel(levelId, tier, rng);
+  }
+  if (resolvedMode === 'standard') {
+    const c = buildStandardCandidate(tier, rng);
+    return repairZeroCageCandidate(
+      levelId,
       'standard',
-      'hex',
-      'torus',
-      'fog_cages',
-      'single_island',
-      'dual_linked',
-    ];
-
-    resolvedMode =
-      parsed.mode ??
-      (opts.mode && opts.mode !== 'random'
-        ? opts.mode
-        : allModes[Math.floor(tokenRng() * allModes.length)]);
-
-    const chosenTier: 1 | 2 | 3 | 4 | 5 =
-      parsed.tier ??
-      (opts.tier && opts.tier !== 'random'
-        ? opts.tier
-        : ((1 + Math.floor(tokenRng() * 5)) as 1 | 2 | 3 | 4 | 5));
-
-    targetTier = opts.seedCode || (opts.tier && opts.tier !== 'random')
-      ? chosenTier
-      : 'random';
-    seedCode = formatUnlimitedSeedCode(resolvedMode, chosenTier, parsed.token);
-    baseSeedStr = `eligram_unl_v1:${seedCode}`;
-    levelId = `unl_${seedCode}`;
-    collectionLabel = `Unlimited • ${seedCode}`;
-    subtitleLabel = `${MODE_DISPLAY_LABELS[resolvedMode]} • Seed ${seedCode}`;
-  }
-
-  const desiredNumericTier: 1 | 2 | 3 | 4 | 5 =
-    targetTier === 'random'
-      ? ((1 +
-          (hashSeedString(baseSeedStr) % 5)) as 1 | 2 | 3 | 4 | 5)
-      : targetTier;
-
-  let bestMatch: { level: EligramLevel; bits: number[]; diffDist: number } | null =
-    null;
-
-  for (let attempt = 0; attempt < 28; attempt++) {
-    const rng = createMulberry32(
-      hashSeedString(`${baseSeedStr}:att:${attempt}`)
+      c.topology,
+      c.bits,
+      c.rules,
+      rng
     );
-
-    let built: { level: EligramLevel; bits: number[] } | null = null;
-    if (resolvedMode === 'fog_cages') {
-      built = buildFogCagesLevel(levelId, desiredNumericTier, rng);
-    } else if (resolvedMode === 'standard') {
-      const c = buildStandardCandidate(desiredNumericTier, rng);
-      built = repairZeroCageCandidate(
-        levelId,
-        'standard',
-        c.topology,
-        c.bits,
-        c.rules,
-        rng
-      );
-    } else if (resolvedMode === 'hex') {
-      const c = buildHexCandidate(desiredNumericTier, rng);
-      built = repairZeroCageCandidate(
-        levelId,
-        'hex',
-        c.topology,
-        c.bits,
-        c.rules,
-        rng
-      );
-    } else if (resolvedMode === 'torus') {
-      const c = buildTorusCandidate(desiredNumericTier, rng);
-      built = repairZeroCageCandidate(
-        levelId,
-        'torus',
-        c.topology,
-        c.bits,
-        c.rules,
-        rng
-      );
-    } else if (resolvedMode === 'single_island') {
-      const c = buildSingleIslandCandidate(desiredNumericTier, rng);
-      built = repairZeroCageCandidate(
-        levelId,
-        'single_island',
-        c.topology,
-        c.bits,
-        c.rules,
-        rng
-      );
-    } else {
-      const c = buildDualCandidate(desiredNumericTier, rng);
-      built = repairZeroCageCandidate(
-        levelId,
-        'dual_linked',
-        c.topology,
-        c.bits,
-        c.rules,
-        rng
-      );
-    }
-
-    if (!built) continue;
-    const dist =
-      targetTier === 'random'
-        ? 0
-        : Math.abs(built.level.difficulty.maxTier - desiredNumericTier);
-
-    if (!bestMatch || dist < bestMatch.diffDist) {
-      bestMatch = { level: built.level, bits: built.bits, diffDist: dist };
-    }
-    if (dist === 0) break;
   }
+  if (resolvedMode === 'hex') {
+    const c = buildHexCandidate(tier, rng);
+    return repairZeroCageCandidate(
+      levelId,
+      'hex',
+      c.topology,
+      c.bits,
+      c.rules,
+      rng
+    );
+  }
+  if (resolvedMode === 'torus') {
+    const c = buildTorusCandidate(tier, rng);
+    return repairZeroCageCandidate(
+      levelId,
+      'torus',
+      c.topology,
+      c.bits,
+      c.rules,
+      rng
+    );
+  }
+  if (resolvedMode === 'single_island') {
+    const c = buildSingleIslandCandidate(tier, rng);
+    return repairZeroCageCandidate(
+      levelId,
+      'single_island',
+      c.topology,
+      c.bits,
+      c.rules,
+      rng
+    );
+  }
+  const c = buildDualCandidate(tier, rng);
+  return repairZeroCageCandidate(
+    levelId,
+    'dual_linked',
+    c.topology,
+    c.bits,
+    c.rules,
+    rng
+  );
+}
 
-  // Deterministic guaranteed fallback if ultra-rare seed misses in 28 attempts
-  if (!bestMatch) {
-    const fallbackRng = createMulberry32(hashSeedString(`${baseSeedStr}:fb`));
-    const W = 6;
-    const bits = new Array(W * W).fill(0);
-    for (let i = 0; i < W; i++) {
-      bits[0 * W + i] = 1;
-      bits[(W - 1) * W + i] = 1;
-      bits[i * W + i] = 1;
-    }
-    const topology: TopologySpec = { kind: 'square', width: W, height: W };
+function buildGuaranteedModeFallback(
+  levelId: string,
+  mode: GeneratableMode
+): { level: EligramLevel; bits: number[] } {
+  if (mode === 'hex') {
+    const topology: TopologySpec = { kind: 'hex', radius: 3 };
+    const graph = buildTopologyGraph(topology);
+    const bits = graph.coords.map((c) => (c.r === 0 || c.q === 0 ? 1 : 0));
     const lines = deriveStandardLines(topology, bits);
-    const baseLvl: EligramLevel = {
+    const base: EligramLevel = {
       id: levelId,
       chapterId: 'generated',
       order: 1,
-      modeTag: 'standard',
+      modeTag: 'hex',
       topology,
-      cellCount: W * W,
+      cellCount: graph.cellCount,
       lines,
       cages: [],
       rules: {},
       difficulty: { maxTier: 1, label: 'Gentle' },
       solutionHash: computeSolutionHash(bits),
     };
-    const rep = solvePuzzle(baseLvl, undefined, 5);
-    bestMatch = {
-      level: { ...baseLvl, difficulty: rep.humanDifficulty },
-      bits,
-      diffDist: 0,
+    const rep = solvePuzzle(base, undefined, 5, graph);
+    return { level: { ...base, difficulty: rep.humanDifficulty }, bits };
+  }
+
+  if (mode === 'dual_linked') {
+    const S = 5;
+    const N = S * S;
+    const topology: TopologySpec = {
+      kind: 'dual',
+      width: S,
+      height: S,
+      linkMode: 'exclusive',
     };
-    resolvedMode = 'standard';
-    void fallbackRng;
+    const bits = new Array(2 * N).fill(0);
+    for (let r = 0; r < S; r++) {
+      for (let c = 0; c < S; c++) {
+        if (r === 0 || c === 0) bits[r * S + c] = 1;
+        else if (r === S - 1 || c === S - 1) bits[N + r * S + c] = 1;
+      }
+    }
+    const lines = deriveStandardLines(topology, bits);
+    const base: EligramLevel = {
+      id: levelId,
+      chapterId: 'generated',
+      order: 1,
+      modeTag: 'dual_linked',
+      topology,
+      cellCount: 2 * N,
+      lines,
+      cages: [],
+      rules: {},
+      difficulty: { maxTier: 1, label: 'Gentle' },
+      solutionHash: computeSolutionHash(bits),
+    };
+    const rep = solvePuzzle(base, undefined, 5);
+    return { level: { ...base, difficulty: rep.humanDifficulty }, bits };
+  }
+
+  const W = 6;
+  const bits = new Array(W * W).fill(0);
+  for (let i = 0; i < W; i++) {
+    bits[0 * W + i] = 1;
+    bits[(W - 1) * W + i] = 1;
+    if (mode !== 'single_island') {
+      bits[i * W + i] = 1;
+    } else {
+      bits[i * W + 1] = 1;
+    }
+  }
+  const topology: TopologySpec =
+    mode === 'torus'
+      ? { kind: 'square', width: W, height: W, wrapX: true, wrapY: true }
+      : { kind: 'square', width: W, height: W };
+  const rules: GlobalRules =
+    mode === 'single_island'
+      ? { singleIsland: true, forbid2x2Filled: true }
+      : {};
+  const lines = deriveStandardLines(topology, bits);
+  const cages: CageConstraint[] =
+    mode === 'fog_cages'
+      ? [
+          {
+            id: `${levelId}_fb_cg0`,
+            cells: [0, 1, W, W + 1],
+            operator: 'eq',
+            value: bits[0] + bits[1] + bits[W] + bits[W + 1],
+            colorIndex: 0,
+          },
+        ]
+      : [];
+  const baseLvl: EligramLevel = {
+    id: levelId,
+    chapterId: 'generated',
+    order: 1,
+    modeTag: mode,
+    topology,
+    cellCount: W * W,
+    lines,
+    cages,
+    rules,
+    difficulty: { maxTier: 1, label: 'Gentle' },
+    solutionHash: computeSolutionHash(bits),
+  };
+  const rep = solvePuzzle(baseLvl, undefined, 5);
+  return {
+    level: { ...baseLvl, difficulty: rep.humanDifficulty },
+    bits,
+  };
+}
+
+function buildUnlimitedFromTriplet(
+  resolvedMode: GeneratableMode,
+  desiredTier: UnlimitedDifficultyTier,
+  token: string
+): {
+  level: EligramLevel;
+  seedCode: string;
+  resolvedMode: GeneratableMode;
+} {
+  const seedCode = formatUnlimitedSeedCode(resolvedMode, desiredTier, token);
+  const baseSeedStr = `eligram_unl_v1:${seedCode}`;
+  const levelId = `unl_${seedCode}`;
+  const collectionLabel = `Unlimited • ${seedCode}`;
+  const subtitleLabel = `${MODE_DISPLAY_LABELS[resolvedMode]} • Seed ${seedCode}`;
+
+  let bestMatch: { level: EligramLevel; bits: number[]; diffDist: number } | null =
+    null;
+  let buildTier: 1 | 2 | 3 | 4 | 5 = desiredTier;
+
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const rng = createMulberry32(
+      hashSeedString(`${baseSeedStr}:att:${attempt}`)
+    );
+    const built = buildCandidateForMode(levelId, resolvedMode, buildTier, rng);
+    if (!built) continue;
+
+    const actualTier = built.level.difficulty.maxTier;
+    const dist = Math.abs(actualTier - desiredTier);
+
+    if (!bestMatch || dist < bestMatch.diffDist) {
+      bestMatch = { level: built.level, bits: built.bits, diffDist: dist };
+    }
+    if (dist === 0) break;
+
+    if (actualTier > desiredTier) {
+      buildTier = Math.max(1, buildTier - 1) as 1 | 2 | 3 | 4 | 5;
+    } else if (actualTier < desiredTier) {
+      buildTier = Math.min(5, buildTier + 1) as 1 | 2 | 3 | 4 | 5;
+    }
+  }
+
+  if (!bestMatch) {
+    const fb = buildGuaranteedModeFallback(levelId, resolvedMode);
+    bestMatch = {
+      level: fb.level,
+      bits: fb.bits,
+      diffDist: Math.abs(fb.level.difficulty.maxTier - desiredTier),
+    };
   }
 
   const revealRng = createMulberry32(hashSeedString(`${baseSeedStr}:reveal`));
@@ -1024,28 +1099,13 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
   const finalLevel: EligramLevel = {
     ...bestMatch.level,
     id: levelId,
-    chapterId: opts.kind === 'daily' ? 'daily_challenge' : 'unlimited_mode',
-    titlePreview:
-      opts.kind === 'daily'
-        ? `Daily Puzzle (${opts.dailyDate || getTodayUtcDateString()})`
-        : `Unlimited (${seedCode})`,
-    dailyMeta:
-      opts.kind === 'daily'
-        ? {
-            dailyDate: opts.dailyDate || getTodayUtcDateString(),
-            dayTheme: getDailyScheduleForDate(
-              opts.dailyDate || getTodayUtcDateString()
-            ).dayTheme,
-          }
-        : undefined,
-    unlimitedMeta:
-      opts.kind === 'unlimited'
-        ? {
-            seedCode,
-            mode: resolvedMode,
-            solutionBits: [...bestMatch.bits],
-          }
-        : undefined,
+    chapterId: 'unlimited_mode',
+    titlePreview: `Unlimited (${seedCode})`,
+    unlimitedMeta: {
+      seedCode,
+      mode: resolvedMode,
+      solutionBits: [...bestMatch.bits],
+    },
     reveal,
   };
   finalLevel.parSeconds = getLevelParSeconds(finalLevel);
@@ -1055,4 +1115,157 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
     seedCode,
     resolvedMode,
   };
+}
+
+export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
+  level: EligramLevel;
+  seedCode: string;
+  resolvedMode: GeneratableMode;
+} {
+  if (opts.kind === 'daily') {
+    const dateStr = opts.dailyDate || getTodayUtcDateString();
+    const sched = getDailyScheduleForDate(dateStr);
+    const resolvedMode = sched.mode;
+    const desiredNumericTier = sched.targetTier;
+    const seedCode = `DAILY-${dateStr}`;
+    const baseSeedStr = `eligram_daily_v1:${dateStr}:${resolvedMode}`;
+    const levelId = `daily_${dateStr}`;
+    const collectionLabel = `Daily Puzzle • ${dateStr}`;
+    const subtitleLabel = `${sched.dayTheme} • ${MODE_DISPLAY_LABELS[resolvedMode]}`;
+
+    let bestMatch: {
+      level: EligramLevel;
+      bits: number[];
+      diffDist: number;
+    } | null = null;
+
+    for (let attempt = 0; attempt < 28; attempt++) {
+      const rng = createMulberry32(
+        hashSeedString(`${baseSeedStr}:att:${attempt}`)
+      );
+      const built = buildCandidateForMode(
+        levelId,
+        resolvedMode,
+        desiredNumericTier,
+        rng
+      );
+      if (!built) continue;
+      const dist = Math.abs(built.level.difficulty.maxTier - desiredNumericTier);
+      if (!bestMatch || dist < bestMatch.diffDist) {
+        bestMatch = { level: built.level, bits: built.bits, diffDist: dist };
+      }
+      if (dist === 0) break;
+    }
+
+    if (!bestMatch) {
+      const fb = buildGuaranteedModeFallback(levelId, resolvedMode);
+      bestMatch = { level: fb.level, bits: fb.bits, diffDist: 0 };
+    }
+
+    const revealRng = createMulberry32(hashSeedString(`${baseSeedStr}:reveal`));
+    const reveal = buildRevealForGenerated(
+      resolvedMode,
+      bestMatch.level.topology,
+      bestMatch.bits,
+      revealRng,
+      subtitleLabel,
+      collectionLabel
+    );
+
+    const finalLevel: EligramLevel = {
+      ...bestMatch.level,
+      id: levelId,
+      chapterId: 'daily_challenge',
+      titlePreview: `Daily Puzzle (${dateStr})`,
+      dailyMeta: {
+        dailyDate: dateStr,
+        dayTheme: sched.dayTheme,
+      },
+      reveal,
+    };
+    finalLevel.parSeconds = getLevelParSeconds(finalLevel);
+
+    return {
+      level: finalLevel,
+      seedCode,
+      resolvedMode,
+    };
+  }
+
+  // Explicit shared seed code -> reproduce exact seed triplet deterministically
+  if (opts.seedCode && opts.seedCode.trim().length > 0) {
+    const parsed = parseUnlimitedSeedCode(opts.seedCode);
+    const tokenRng = createMulberry32(hashSeedString(`tok:${parsed.token}`));
+    const mode: GeneratableMode =
+      parsed.mode ??
+      (opts.mode && opts.mode !== 'random'
+        ? opts.mode
+        : ALL_GENERATABLE_MODES[
+            Math.floor(tokenRng() * ALL_GENERATABLE_MODES.length)
+          ]);
+    const tier: UnlimitedDifficultyTier =
+      parsed.tier ??
+      (opts.tier && opts.tier !== 'random'
+        ? opts.tier
+        : ALL_DIFFICULTY_TIERS[
+            Math.floor(tokenRng() * ALL_DIFFICULTY_TIERS.length)
+          ]);
+    return buildUnlimitedFromTriplet(mode, tier, parsed.token);
+  }
+
+  // Fresh Unlimited roll respecting excludedModes and excludedTiers
+  const excludedModeSet = new Set<GeneratableMode>(opts.excludedModes ?? []);
+  const allowedModes = ALL_GENERATABLE_MODES.filter(
+    (m) => !excludedModeSet.has(m)
+  );
+  const modePool =
+    allowedModes.length > 0 ? allowedModes : ALL_GENERATABLE_MODES;
+
+  const excludedTierSet = new Set<UnlimitedDifficultyTier>(
+    opts.excludedTiers ?? []
+  );
+  const allowedTiers = ALL_DIFFICULTY_TIERS.filter(
+    (t) => !excludedTierSet.has(t)
+  );
+  const tierPool =
+    allowedTiers.length > 0 ? allowedTiers : ALL_DIFFICULTY_TIERS;
+
+  let fallbackResult: {
+    level: EligramLevel;
+    seedCode: string;
+    resolvedMode: GeneratableMode;
+  } | null = null;
+  let bestTierPenalty = Number.POSITIVE_INFINITY;
+
+  for (let roll = 0; roll < 8; roll++) {
+    const token = randomSeedToken();
+    const tokenRng = createMulberry32(hashSeedString(`tok:${token}`));
+    const mode: GeneratableMode =
+      opts.mode && opts.mode !== 'random' && !excludedModeSet.has(opts.mode)
+        ? opts.mode
+        : modePool[(Math.floor(tokenRng() * modePool.length) + roll) % modePool.length];
+    const tier: UnlimitedDifficultyTier =
+      opts.tier && opts.tier !== 'random' && !excludedTierSet.has(opts.tier)
+        ? opts.tier
+        : tierPool[(Math.floor(tokenRng() * tierPool.length) + roll) % tierPool.length];
+
+    const res = buildUnlimitedFromTriplet(mode, tier, token);
+    const actualTier = res.level.difficulty.maxTier;
+    const tierViolated =
+      allowedTiers.length > 0 && excludedTierSet.has(actualTier);
+
+    if (!tierViolated) {
+      return res;
+    }
+
+    const minAllowedDist = Math.min(
+      ...tierPool.map((t) => Math.abs(actualTier - t))
+    );
+    if (!fallbackResult || minAllowedDist < bestTierPenalty) {
+      fallbackResult = res;
+      bestTierPenalty = minAllowedDist;
+    }
+  }
+
+  return fallbackResult!;
 }

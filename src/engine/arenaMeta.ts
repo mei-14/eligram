@@ -6,8 +6,27 @@ export type GeneratableMode =
   | 'single_island'
   | 'dual_linked';
 
+export type UnlimitedDifficultyTier = 1 | 2 | 3 | 4 | 5;
 export type UnlimitedModeChoice = GeneratableMode | 'random';
-export type UnlimitedTierChoice = 1 | 2 | 3 | 4 | 5 | 'random';
+export type UnlimitedTierChoice = UnlimitedDifficultyTier | 'random';
+
+export const ALL_GENERATABLE_MODES: GeneratableMode[] = [
+  'standard',
+  'hex',
+  'torus',
+  'fog_cages',
+  'single_island',
+  'dual_linked',
+];
+
+export const ALL_DIFFICULTY_TIERS: UnlimitedDifficultyTier[] = [1, 2, 3, 4, 5];
+
+export interface UnlimitedPreferences {
+  mode: UnlimitedModeChoice;
+  tier: UnlimitedTierChoice;
+  excludedModes: GeneratableMode[];
+  excludedTiers: UnlimitedDifficultyTier[];
+}
 
 export interface GeneratePuzzleOptions {
   kind: 'daily' | 'unlimited';
@@ -15,6 +34,8 @@ export interface GeneratePuzzleOptions {
   dailyDate?: string;
   mode?: UnlimitedModeChoice;
   tier?: UnlimitedTierChoice;
+  excludedModes?: GeneratableMode[];
+  excludedTiers?: UnlimitedDifficultyTier[];
   seedCode?: string;
 }
 

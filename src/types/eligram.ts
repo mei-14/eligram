@@ -229,6 +229,26 @@ export interface EligramSaveState {
   dailyHistory?: Record<string, DailyHistoryEntry>;
   unlimitedSolvedCount?: number;
   unlimitedBestStreak?: number;
+  unlimitedPrefs?: {
+    mode:
+      | 'standard'
+      | 'hex'
+      | 'torus'
+      | 'fog_cages'
+      | 'single_island'
+      | 'dual_linked'
+      | 'random';
+    tier: 1 | 2 | 3 | 4 | 5 | 'random';
+    excludedModes: (
+      | 'standard'
+      | 'hex'
+      | 'torus'
+      | 'fog_cages'
+      | 'single_island'
+      | 'dual_linked'
+    )[];
+    excludedTiers: (1 | 2 | 3 | 4 | 5)[];
+  };
   activeUnlimitedSession?: {
     level: EligramLevel;
     progress: LevelProgress;
