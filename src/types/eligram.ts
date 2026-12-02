@@ -123,6 +123,14 @@ export interface EligramLevel {
   parSeconds?: number;
   creatorVerifiedSeconds?: number;
   communityMeta?: CommunityLevelMeta;
+  dailyMeta?: {
+    dailyDate: string;
+    dayTheme: string;
+  };
+  unlimitedMeta?: {
+    seedCode: string;
+    mode: string;
+  };
   solutionHash: string;
   reveal?: PixelArtReveal;
   encryptedReveal?: EncryptedPayload;
@@ -195,6 +203,13 @@ export interface LevelProgress {
   unlockedReveal?: PixelArtReveal;
 }
 
+export interface DailyHistoryEntry {
+  seconds: number;
+  stars: 1 | 2 | 3;
+  hintsUsed: number;
+  solvedAt: string;
+}
+
 export interface EligramSaveState {
   version: 1;
   assistProfile: AssistProfile;
@@ -210,6 +225,12 @@ export interface EligramSaveState {
   deviceLinkCode?: string;
   displayName?: string;
   bookmarkedCommunityIds?: string[];
+  dailyHistory?: Record<string, DailyHistoryEntry>;
+  unlimitedSolvedCount?: number;
+  activeUnlimitedSession?: {
+    level: EligramLevel;
+    progress: LevelProgress;
+  };
   progressByLevel: Record<string, LevelProgress>;
   customLevels: EligramLevel[];
 }

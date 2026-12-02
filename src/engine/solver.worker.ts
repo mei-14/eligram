@@ -4,6 +4,10 @@ import {
   solvePuzzle,
   synthesizeCageRescue,
 } from './solver';
+import {
+  GeneratePuzzleOptions,
+  generateVerifiedPuzzle,
+} from './puzzleGenerator';
 
 let cachedAssistKey = '';
 let cachedAssistLevel: EligramLevel | null = null;
@@ -23,6 +27,11 @@ export type SolverWorkerRequest =
       topology: TopologySpec;
       solutionBits: number[];
       rules?: { singleIsland?: boolean; forbid2x2Filled?: boolean };
+    }
+  | {
+      id: number;
+      type: 'generate_puzzle';
+      options: GeneratePuzzleOptions;
     };
 
 self.onmessage = (e: MessageEvent<SolverWorkerRequest>) => {
@@ -43,6 +52,9 @@ self.onmessage = (e: MessageEvent<SolverWorkerRequest>) => {
       self.postMessage({ id: msg.id, ok: true, result });
     } else if (msg.type === 'cage_rescue') {
       const result = synthesizeCageRescue(msg.topology, msg.solutionBits, msg.rules);
+      self.postMessage({ id: msg.id, ok: true, result });
+    } else if (msg.type === 'generate_puzzle') {
+      const result = generateVerifiedPuzzle(msg.options);
       self.postMessage({ id: msg.id, ok: true, result });
     }
   } catch (err) {

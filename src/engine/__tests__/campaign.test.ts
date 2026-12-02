@@ -8,6 +8,7 @@ import {
 } from '../topology';
 import { propagateLineExact } from '../linePropagator';
 import {
+  computeDailyStreaks,
   ensureAccurateSolvedStars,
   findNextUnsolvedLevel,
   repairTimerLeakProgress,
@@ -19,10 +20,16 @@ import {
   mergeSaveStates,
 } from '../../storage/saveStore';
 import {
+  CAMPAIGN_TUTORIAL_CHAPTER_IDS,
   INTERACTIVE_TUTORIALS,
+  getAllTutorialsProgress,
   getChapterTutorialKey,
   isChapterUnlocked,
 } from '../../components/tutorial/interactiveTutorials';
+import {
+  GeneratableMode,
+  generateVerifiedPuzzle,
+} from '../puzzleGenerator';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing and balanced chapter difficulty', () => {
@@ -521,5 +528,90 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
         }
       }
     }
+  });
+
+  it('generates deterministic zero-guess Daily puzzles across a full 7-day week and reproducible Unlimited seed codes', () => {
+    const weekDates = [
+      '2026-12-07', // Mon - standard
+      '2026-12-08', // Tue - hex
+      '2026-12-09', // Wed - torus
+      '2026-12-10', // Thu - fog_cages
+      '2026-12-11', // Fri - single_island
+      '2026-12-12', // Sat - dual_linked
+      '2026-12-13', // Sun - showcase
+    ];
+    const seenModes = new Set<string>();
+
+    for (const dt of weekDates) {
+      const a = generateVerifiedPuzzle({ kind: 'daily', dailyDate: dt });
+      const b = generateVerifiedPuzzle({ kind: 'daily', dailyDate: dt });
+      expect(a.level.solutionHash).toBe(b.level.solutionHash);
+      seenModes.add(a.resolvedMode);
+
+      const rep = solvePuzzle(a.level, undefined, 5);
+      expect(rep.contradiction).toBe(false);
+      expect(rep.solved, `Daily ${dt} (${a.resolvedMode}) must solve zero-guess`).toBe(true);
+    }
+    expect(seenModes.size).toBe(6);
+
+    // Unlimited Mode across all 6 modes + exact seed reproduction
+    const modes: GeneratableMode[] = [
+      'standard',
+      'hex',
+      'torus',
+      'fog_cages',
+      'single_island',
+      'dual_linked',
+    ];
+    for (const m of modes) {
+      const generated = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: m,
+        tier: 3,
+      });
+      const rep = solvePuzzle(generated.level, undefined, 5);
+      expect(rep.solved, `Unlimited ${m} (${generated.seedCode})`).toBe(true);
+      if (m === 'hex' || m === 'dual_linked') {
+        expect(generated.level.cages.length).toBe(0);
+      }
+
+      // Sharing seedCode reproduces the exact same board!
+      const replayedFromSeed = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        seedCode: generated.seedCode,
+      });
+      expect(replayedFromSeed.level.solutionHash).toBe(
+        generated.level.solutionHash
+      );
+      expect(replayedFromSeed.resolvedMode).toBe(generated.resolvedMode);
+    }
+
+    // 6-Chapter Tutorial Gate + Daily Streak computation
+    const fiveSeen = CAMPAIGN_TUTORIAL_CHAPTER_IDS.slice(0, 5).map((id) =>
+      getChapterTutorialKey(id)
+    );
+    const allSixSeen = CAMPAIGN_TUTORIAL_CHAPTER_IDS.map((id) =>
+      getChapterTutorialKey(id)
+    );
+    expect(
+      getAllTutorialsProgress(BUILTIN_CAMPAIGN_LEVELS, {}, fiveSeen).allCompleted
+    ).toBe(false);
+    expect(
+      getAllTutorialsProgress(BUILTIN_CAMPAIGN_LEVELS, {}, allSixSeen)
+        .allCompleted
+    ).toBe(true);
+
+    const streaks = computeDailyStreaks(
+      {
+        '2026-11-28': { seconds: 45, stars: 3, hintsUsed: 0, solvedAt: '' },
+        '2026-11-29': { seconds: 50, stars: 3, hintsUsed: 0, solvedAt: '' },
+        '2026-11-30': { seconds: 55, stars: 3, hintsUsed: 0, solvedAt: '' },
+        '2026-12-02': { seconds: 40, stars: 3, hintsUsed: 0, solvedAt: '' },
+      },
+      '2026-12-02'
+    );
+    expect(streaks.currentStreak).toBe(1);
+    expect(streaks.bestStreak).toBe(3);
+    expect(streaks.solvedToday).toBe(true);
   });
 });

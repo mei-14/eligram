@@ -39,6 +39,7 @@ import {
   getSavedPlayerNickname,
   recordCommunityPlay,
   submitCommunityClear,
+  submitDailyClear,
 } from '../../services/communityService';
 import {
   ArrowLeft,
@@ -60,6 +61,7 @@ import {
   Star,
   ShieldCheck,
   Hand,
+  Copy,
 } from 'lucide-react';
 
 interface PuzzleWorkspaceProps {
@@ -73,9 +75,18 @@ interface PuzzleWorkspaceProps {
   closeLabel?: string;
   initialLiked?: boolean;
   isBookmarked?: boolean;
+  autoOpenReveal?: boolean;
+  dailyStreak?: number;
   onLikeToggled?: (liked: boolean, likesCount: number) => void;
   onToggleBookmark?: () => void;
   onVerifiedClear?: (clearSeconds: number) => void;
+  onDailyCompleted?: (
+    dailyDate: string,
+    clearSeconds: number,
+    stars: 1 | 2 | 3,
+    hintsUsed: number
+  ) => void;
+  onUnlimitedCompleted?: (levelId: string) => void;
   onMarkTutorialSeen: (tutorialKey: string) => void;
   onChangeAssistProfile: (p: AssistProfile) => void;
   onSaveProgress: (levelId: string, progress: LevelProgress) => void;
@@ -131,9 +142,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   closeLabel,
   initialLiked = false,
   isBookmarked = false,
+  autoOpenReveal = false,
+  dailyStreak,
   onLikeToggled,
   onToggleBookmark,
   onVerifiedClear,
+  onDailyCompleted,
+  onUnlimitedCompleted,
   onMarkTutorialSeen,
   onChangeAssistProfile,
   onSaveProgress,
@@ -229,7 +244,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const [activeReveal, setActiveReveal] = useState<PixelArtReveal | null>(
     () => initialProgress?.unlockedReveal ?? level.reveal ?? null
   );
-  const [showRevealModal, setShowRevealModal] = useState<boolean>(false);
+  const [showRevealModal, setShowRevealModal] = useState<boolean>(
+    () => autoOpenReveal && !replayMode && initialProgress?.status === 'solved'
+  );
+  const [copiedSeed, setCopiedSeed] = useState<boolean>(false);
 
   const [activeTool, setActiveTool] = useState<1 | 2>(1);
   const [panMode, setPanMode] = useState<boolean>(false);
@@ -862,6 +880,29 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         }).catch(() => {});
       }
 
+      if (level.dailyMeta) {
+        const savedNick = getSavedPlayerNickname();
+        submitDailyClear({
+          dailyDate: level.dailyMeta.dailyDate,
+          clearSeconds: finalSec,
+          hintsUsed: finalHints,
+          parSeconds,
+          solutionHash: level.solutionHash,
+          playerName:
+            finalHints === 0 && savedNick.length >= 2 ? savedNick : undefined,
+        }).catch(() => {});
+        onDailyCompleted?.(
+          level.dailyMeta.dailyDate,
+          finalSec,
+          stars,
+          finalHints
+        );
+      }
+
+      if (level.unlimitedMeta && !hadPriorSolveRef.current) {
+        onUnlimitedCompleted?.(level.id);
+      }
+
       let rev = level.reveal ?? null;
       if (!rev && level.encryptedReveal) {
         rev = await decryptRevealWithSolution(level.encryptedReveal, binary);
@@ -1390,7 +1431,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold">
                 {verificationMode
                   ? 'Creator Verification Run'
@@ -1398,14 +1439,50 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
                   ? activeReveal.title
                   : level.communityMeta
                   ? `${level.communityMeta.shortCode} • ${level.communityMeta.publicTitle}`
+                  : level.dailyMeta
+                  ? `Daily Puzzle • ${level.dailyMeta.dailyDate}`
+                  : level.unlimitedMeta
+                  ? `Unlimited • ${level.unlimitedMeta.seedCode}`
                   : `Puzzle #${level.order}`}
               </span>
+              {level.unlimitedMeta && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(level.unlimitedMeta!.seedCode)
+                      .then(() => {
+                        setCopiedSeed(true);
+                        setTimeout(() => setCopiedSeed(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--paper-border)] text-[11px] font-mono font-semibold text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+                  title="Copy Unlimited Seed Code to share this exact board"
+                >
+                  {copiedSeed ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-500" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      Copy Seed
+                    </>
+                  )}
+                </button>
+              )}
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-[var(--accent-primary)]">
                 {level.difficulty.label} • Tier {level.difficulty.maxTier}
               </span>
             </div>
             <p className="text-xs text-[var(--ink-muted)]">
-              {level.communityMeta ? `By @${level.communityMeta.creatorName} • ` : ''}
+              {level.communityMeta
+                ? `By @${level.communityMeta.creatorName} • `
+                : level.dailyMeta
+                ? `${level.dailyMeta.dayTheme} • `
+                : ''}
               {level.topology.kind === 'hex'
                 ? `Hex Radius ${level.topology.radius}`
                 : level.topology.kind === 'dual'
@@ -1631,7 +1708,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           {confirmingHint && (
             <div className="max-w-2xl w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium text-[var(--ink-primary)]">
-                {level.communityMeta && !isReplaySession
+                {(level.communityMeta || level.dailyMeta) && !isReplaySession
                   ? 'Using a hint deducts 1★ and closes Leaderboard entry once finished. (You can still Reset 0:00 before finishing to stay eligible.)'
                   : 'Using a hint deducts 1★ on this run (max 2★).'}
               </span>
@@ -2024,6 +2101,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           hintsUsed={hintsUsed}
           earnedStars={lastEarnedStars}
           isReplayRun={isReplaySession}
+          dailyStreak={dailyStreak}
           closeLabel={closeLabel}
           initialLiked={initialLiked}
           isBookmarked={isBookmarked}

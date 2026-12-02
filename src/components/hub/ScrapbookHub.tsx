@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   EligramChapter,
   EligramLevel,
@@ -6,11 +6,22 @@ import {
 } from '../../types/eligram';
 import { PixelArtRevealView } from '../reveal/PixelArtRevealView';
 import {
+  computeDailyStreaks,
   computeEarnedStars,
   formatClock,
   getLevelParSeconds,
 } from '../../utils/mastery';
-import { isChapterUnlocked } from '../tutorial/interactiveTutorials';
+import {
+  getAllTutorialsProgress,
+  isChapterUnlocked,
+} from '../tutorial/interactiveTutorials';
+import {
+  MODE_DISPLAY_LABELS,
+  UnlimitedModeChoice,
+  UnlimitedTierChoice,
+  getDailyScheduleForDate,
+  getTodayUtcDateString,
+} from '../../engine/arenaMeta';
 import {
   Sparkles,
   PlusCircle,
@@ -30,6 +41,11 @@ import {
   Globe,
   Star,
   GraduationCap,
+  Flame,
+  Infinity as InfinityIcon,
+  Trophy,
+  RotateCcw,
+  Eye,
 } from 'lucide-react';
 
 interface ScrapbookHubProps {
@@ -40,6 +56,18 @@ interface ScrapbookHubProps {
   selectedChapterId: string;
   onSelectChapterId: (chapterId: string) => void;
   onSelectLevel: (level: EligramLevel) => void;
+  onPlayDaily: (mode: 'play' | 'view' | 'replay') => void;
+  onStartUnlimited: (opts: {
+    mode: UnlimitedModeChoice;
+    tier: UnlimitedTierChoice;
+    seedCode?: string;
+    resumeActive?: boolean;
+  }) => void;
+  generatingArena?: 'daily' | 'unlimited' | null;
+  unlimitedMode: UnlimitedModeChoice;
+  unlimitedTier: UnlimitedTierChoice;
+  onChangeUnlimitedMode: (mode: UnlimitedModeChoice) => void;
+  onChangeUnlimitedTier: (tier: UnlimitedTierChoice) => void;
   onOpenStudio: () => void;
   onOpenCommunity: () => void;
   onEditCustomLevel: (level: EligramLevel) => void;
@@ -70,6 +98,13 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   selectedChapterId,
   onSelectChapterId: setSelectedChapterId,
   onSelectLevel,
+  onPlayDaily,
+  onStartUnlimited,
+  generatingArena = null,
+  unlimitedMode,
+  unlimitedTier,
+  onChangeUnlimitedMode,
+  onChangeUnlimitedTier,
   onOpenStudio,
   onOpenCommunity,
   onEditCustomLevel,
@@ -80,6 +115,55 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   onToggleGiftMode,
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [seedInput, setSeedInput] = useState<string>('');
+  const [utcNow, setUtcNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const t = setInterval(() => setUtcNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const todayUtc = getTodayUtcDateString(utcNow);
+  const dailySchedule = useMemo(
+    () => getDailyScheduleForDate(todayUtc),
+    [todayUtc]
+  );
+  const utcCountdown = useMemo(() => {
+    const nextMidnight = Date.UTC(
+      utcNow.getUTCFullYear(),
+      utcNow.getUTCMonth(),
+      utcNow.getUTCDate() + 1,
+      0,
+      0,
+      0
+    );
+    const remSec = Math.max(0, Math.floor((nextMidnight - utcNow.getTime()) / 1000));
+    const h = String(Math.floor(remSec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
+    const s = String(remSec % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }, [utcNow]);
+
+  const tutorialsProgress = useMemo(
+    () =>
+      getAllTutorialsProgress(
+        allLevels,
+        saveState.progressByLevel,
+        saveState.seenTutorials ?? []
+      ),
+    [allLevels, saveState.progressByLevel, saveState.seenTutorials]
+  );
+
+  const dailyStreaks = useMemo(
+    () => computeDailyStreaks(saveState.dailyHistory, todayUtc),
+    [saveState.dailyHistory, todayUtc]
+  );
+  const todayDailyProg = saveState.progressByLevel[`daily_${todayUtc}`];
+  const todayDailyHistory = saveState.dailyHistory?.[todayUtc];
+  const isDailySolvedToday =
+    !!todayDailyHistory || todayDailyProg?.status === 'solved';
+  const isDailyInProgress =
+    !isDailySolvedToday && todayDailyProg?.status === 'in_progress';
 
   const orderedChapters = useMemo(() => {
     if (!saveState.giftMode) return chapters;
@@ -248,6 +332,294 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Daily Challenge & Unlimited Mode Arena (Unlocked once all 6 Chapter #1 Tutorials are completed!) */}
+      {!saveState.giftMode && (
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-8 pt-4">
+          {!tutorialsProgress.allCompleted ? (
+            <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                    <Lock className="w-3 h-3" />
+                    {tutorialsProgress.completedCount} / {tutorialsProgress.totalCount} Chapter Tutorials
+                  </span>
+                  <h2 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)]">
+                    Daily Puzzle & Unlimited Mode
+                  </h2>
+                </div>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Complete Puzzle #1’s hands-on tutorial in all 6 chapters to unlock the rotating Global Daily Challenge and Unlimited Zero-Guess Generator!
+                </p>
+                <div className="w-full max-w-xs h-1.5 rounded-full bg-[var(--paper-elevated)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-teal-600 transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (tutorialsProgress.completedCount /
+                          tutorialsProgress.totalCount) *
+                          100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              {tutorialsProgress.nextTutorialLevel && (
+                <button
+                  onClick={() =>
+                    onSelectLevel(tutorialsProgress.nextTutorialLevel!)
+                  }
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 transition"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  Play Next Tutorial
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {/* Left Card: Daily Puzzle + Global Leaderboard + Streak */}
+              <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 shadow-sm flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-[11px] font-bold">
+                        <Trophy className="w-3 h-3" />
+                        Daily • {todayUtc}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[11px] font-bold">
+                        <Flame className="w-3 h-3 fill-current" />
+                        {dailyStreaks.currentStreak}d Streak
+                        {dailyStreaks.bestStreak > dailyStreaks.currentStreak
+                          ? ` • Best ${dailyStreaks.bestStreak}d`
+                          : ''}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-[var(--ink-muted)]">
+                      Next in {utcCountdown}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)]">
+                        {dailySchedule.dayTheme}
+                      </h2>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        {MODE_DISPLAY_LABELS[dailySchedule.mode]} • Top-50 Global Speed Leaderboard
+                      </p>
+                    </div>
+                    {isDailySolvedToday && (
+                      <div className="text-right shrink-0">
+                        <div className="inline-flex items-center gap-0.5">
+                          {[1, 2, 3].map((n) => (
+                            <Star
+                              key={n}
+                              className={`w-3.5 h-3.5 ${
+                                n <=
+                                (todayDailyHistory?.stars ??
+                                  todayDailyProg?.bestStars ??
+                                  3)
+                                  ? 'fill-amber-400 text-amber-500'
+                                  : 'text-stone-300 dark:text-zinc-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                          {formatClock(
+                            todayDailyHistory?.seconds ??
+                              todayDailyProg?.bestSeconds ??
+                              todayDailyProg?.elapsedSeconds ??
+                              0
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isDailySolvedToday ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => onPlayDaily('view')}
+                      disabled={generatingArena !== null}
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[var(--paper-border)] text-xs font-bold hover:bg-[var(--paper-elevated)] disabled:opacity-50 transition"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      View & Rank
+                    </button>
+                    <button
+                      onClick={() => onPlayDaily('replay')}
+                      disabled={generatingArena !== null}
+                      className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-50 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Replay Daily
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => onPlayDaily('play')}
+                    disabled={generatingArena !== null}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-teal-600 text-white text-xs font-bold shadow-sm hover:bg-teal-700 disabled:opacity-50 transition"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    {generatingArena === 'daily'
+                      ? 'Opening Daily Puzzle...'
+                      : isDailyInProgress
+                      ? 'Resume Today’s Daily Puzzle'
+                      : 'Play Today’s Daily Puzzle'}
+                  </button>
+                )}
+              </div>
+
+              {/* Right Card: Unlimited Mode (Mode + Tier + Seed Sharing) */}
+              <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 shadow-sm flex flex-col justify-between gap-2.5">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-500/15 text-[var(--cage-2)] text-[11px] font-bold">
+                        <InfinityIcon className="w-3.5 h-3.5" />
+                        Unlimited Mode
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--ink-muted)]">
+                        {saveState.unlimitedSolvedCount ?? 0} Cleared
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Mode Selector Pills */}
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    {(
+                      [
+                        ['random', 'Random Mix'],
+                        ['standard', 'Classic'],
+                        ['hex', 'Hex'],
+                        ['torus', 'Torus ↻'],
+                        ['fog_cages', 'Fog+Cages'],
+                        ['single_island', 'Island'],
+                        ['dual_linked', 'Dual'],
+                      ] as [UnlimitedModeChoice, string][]
+                    ).map(([mKey, label]) => (
+                      <button
+                        key={mKey}
+                        type="button"
+                        onClick={() => onChangeUnlimitedMode(mKey)}
+                        className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          unlimitedMode === mKey
+                            ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                            : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Difficulty Tier Selector Pills */}
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    {(
+                      [
+                        ['random', 'Random Tier'],
+                        [1, 'T1 Gentle'],
+                        [2, 'T2 Clever'],
+                        [3, 'T3 Tricky'],
+                        [4, 'T4 Expert'],
+                        [5, 'T5 Grandmaster'],
+                      ] as [UnlimitedTierChoice, string][]
+                    ).map(([tKey, label]) => (
+                      <button
+                        key={String(tKey)}
+                        type="button"
+                        onClick={() => onChangeUnlimitedTier(tKey)}
+                        className={`shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          unlimitedTier === tKey
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Seed Input + Generate / Resume Buttons */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5">
+                  <input
+                    type="text"
+                    value={seedInput}
+                    onChange={(e) => setSeedInput(e.target.value)}
+                    placeholder="Optional seed (ELG-U-...)"
+                    maxLength={28}
+                    className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs font-mono"
+                  />
+                  {saveState.activeUnlimitedSession && !seedInput.trim() ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartUnlimited({
+                            mode: unlimitedMode,
+                            tier: unlimitedTier,
+                            resumeActive: true,
+                          })
+                        }
+                        disabled={generatingArena !== null}
+                        className="px-3 py-2 rounded-xl border border-[var(--accent-primary)] text-[var(--accent-primary)] text-xs font-bold hover:bg-teal-500/10 disabled:opacity-50 transition"
+                        title={`Resume ${
+                          saveState.activeUnlimitedSession.level.unlimitedMeta
+                            ?.seedCode ?? 'active board'
+                        }`}
+                      >
+                        Resume
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartUnlimited({
+                            mode: unlimitedMode,
+                            tier: unlimitedTier,
+                          })
+                        }
+                        disabled={generatingArena !== null}
+                        className="px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-50 transition"
+                      >
+                        {generatingArena === 'unlimited'
+                          ? 'Generating...'
+                          : 'New Board'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = seedInput.trim();
+                        onStartUnlimited({
+                          mode: unlimitedMode,
+                          tier: unlimitedTier,
+                          seedCode: trimmed || undefined,
+                        });
+                        if (trimmed) setSeedInput('');
+                      }}
+                      disabled={generatingArena !== null}
+                      className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-50 transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {generatingArena === 'unlimited'
+                        ? 'Generating...'
+                        : seedInput.trim()
+                        ? 'Play Seed'
+                        : 'Generate & Play'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Chapter Filter Pills */}
       <div className="max-w-6xl mx-auto px-4 sm:px-8 pt-5">

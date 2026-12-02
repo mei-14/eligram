@@ -17,10 +17,16 @@ import {
 } from './storage/saveStore';
 import { soundFX } from './utils/sound';
 import {
+  computeDailyStreaks,
   ensureAccurateSolvedStars,
   findNextUnsolvedLevel,
   repairTimerLeakProgress,
 } from './utils/mastery';
+import {
+  UnlimitedModeChoice,
+  UnlimitedTierChoice,
+  getTodayUtcDateString,
+} from './engine/arenaMeta';
 import { ScrapbookHub } from './components/hub/ScrapbookHub';
 import type { CommunityLevelRecord } from './services/communityService';
 
@@ -58,7 +64,9 @@ type ActiveScreen =
       view: 'play';
       levelId: string;
       communityRecord?: CommunityLevelRecord;
+      generatedLevel?: EligramLevel;
       replay?: boolean;
+      autoOpenReveal?: boolean;
       runId?: number;
     }
   | { view: 'studio'; editingLevelId?: string };
@@ -68,7 +76,16 @@ export const App: React.FC = () => {
   const [loaded, setLoaded] = useState(false);
   const [screen, setScreen] = useState<ActiveScreen>({ view: 'hub' });
   const [selectedChapterId, setSelectedChapterId] = useState<string>('all');
+  const [unlimitedMode, setUnlimitedMode] =
+    useState<UnlimitedModeChoice>('random');
+  const [unlimitedTier, setUnlimitedTier] =
+    useState<UnlimitedTierChoice>('random');
+  const [generatingArena, setGeneratingArena] = useState<
+    'daily' | 'unlimited' | null
+  >(null);
   const [showSaveSync, setShowSaveSync] = useState(false);
+
+  const dailyLevelCacheRef = useRef<Map<string, EligramLevel>>(new Map());
 
   const latestSaveRef = useRef<EligramSaveState>(saveState);
   latestSaveRef.current = saveState;
@@ -354,6 +371,136 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleDailyCompleted = useCallback(
+    (
+      dailyDate: string,
+      clearSeconds: number,
+      stars: 1 | 2 | 3,
+      hintsUsed: number
+    ) => {
+      setSaveState((prev) => {
+        const cur = prev.dailyHistory?.[dailyDate];
+        const nextEntry =
+          !cur ||
+          stars > cur.stars ||
+          (stars === cur.stars && clearSeconds < cur.seconds)
+            ? {
+                seconds: clearSeconds,
+                stars,
+                hintsUsed,
+                solvedAt: cur?.solvedAt ?? new Date().toISOString(),
+              }
+            : cur;
+        return {
+          ...prev,
+          dailyHistory: {
+            ...(prev.dailyHistory ?? {}),
+            [dailyDate]: nextEntry,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleUnlimitedCompleted = useCallback((_levelId: string) => {
+    setSaveState((prev) => ({
+      ...prev,
+      unlimitedSolvedCount: (prev.unlimitedSolvedCount ?? 0) + 1,
+      activeUnlimitedSession: undefined,
+    }));
+  }, []);
+
+  const handlePlayDaily = useCallback(
+    async (mode: 'play' | 'view' | 'replay') => {
+      const todayUtc = getTodayUtcDateString();
+      const cached = dailyLevelCacheRef.current.get(todayUtc);
+      if (cached) {
+        setScreen({
+          view: 'play',
+          levelId: cached.id,
+          generatedLevel: cached,
+          replay: mode === 'replay',
+          autoOpenReveal: mode === 'view',
+          runId: Date.now(),
+        });
+        return;
+      }
+      setGeneratingArena('daily');
+      try {
+        const { requestGeneratedPuzzle } = await import('./engine/workerClient');
+        const res = await requestGeneratedPuzzle({
+          kind: 'daily',
+          dailyDate: todayUtc,
+        });
+        dailyLevelCacheRef.current.set(todayUtc, res.level);
+        setScreen({
+          view: 'play',
+          levelId: res.level.id,
+          generatedLevel: res.level,
+          replay: mode === 'replay',
+          autoOpenReveal: mode === 'view',
+          runId: Date.now(),
+        });
+      } finally {
+        setGeneratingArena(null);
+      }
+    },
+    []
+  );
+
+  const handleStartUnlimited = useCallback(
+    async (opts: {
+      mode: UnlimitedModeChoice;
+      tier: UnlimitedTierChoice;
+      seedCode?: string;
+      resumeActive?: boolean;
+    }) => {
+      if (opts.resumeActive && latestSaveRef.current.activeUnlimitedSession) {
+        const sess = latestSaveRef.current.activeUnlimitedSession;
+        setScreen({
+          view: 'play',
+          levelId: sess.level.id,
+          generatedLevel: sess.level,
+          runId: Date.now(),
+        });
+        return;
+      }
+      setGeneratingArena('unlimited');
+      try {
+        const { requestGeneratedPuzzle } = await import('./engine/workerClient');
+        const res = await requestGeneratedPuzzle({
+          kind: 'unlimited',
+          mode: opts.mode,
+          tier: opts.tier,
+          seedCode: opts.seedCode,
+        });
+        setSaveState((prev) => ({
+          ...prev,
+          activeUnlimitedSession: {
+            level: res.level,
+            progress: {
+              status: 'unstarted',
+              cells: [],
+              whatIfStack: [],
+              manualClueStrikes: [],
+              elapsedSeconds: 0,
+            },
+          },
+        }));
+        setScreen({
+          view: 'play',
+          levelId: res.level.id,
+          generatedLevel: res.level,
+          runId: Date.now(),
+        });
+      } finally {
+        setGeneratingArena(null);
+      }
+    },
+    []
+  );
+
   const handleToggleBookmark = useCallback((levelDbId: string) => {
     setSaveState((prev) => {
       const cur = prev.bookmarkedCommunityIds ?? [];
@@ -580,6 +727,84 @@ export const App: React.FC = () => {
       );
     }
 
+    if (screen.generatedLevel) {
+      const genLevel = screen.generatedLevel;
+      const isDaily = !!genLevel.dailyMeta;
+      const dailyDate = genLevel.dailyMeta?.dailyDate;
+      const dailyHistEntry = dailyDate
+        ? saveState.dailyHistory?.[dailyDate]
+        : undefined;
+
+      const initProg: LevelProgress | undefined = isDaily
+        ? saveState.progressByLevel[genLevel.id] ??
+          (dailyHistEntry
+            ? {
+                status: 'solved',
+                cells: [],
+                whatIfStack: [],
+                manualClueStrikes: [],
+                elapsedSeconds: dailyHistEntry.seconds,
+                hintsUsed: dailyHistEntry.hintsUsed,
+                bestSeconds: dailyHistEntry.seconds,
+                bestStars: dailyHistEntry.stars,
+                solvedAt: dailyHistEntry.solvedAt,
+                unlockedReveal: genLevel.reveal,
+              }
+            : undefined)
+        : saveState.activeUnlimitedSession?.level.id === genLevel.id
+        ? saveState.activeUnlimitedSession.progress
+        : undefined;
+
+      const liveDailyStreak = dailyDate
+        ? computeDailyStreaks(saveState.dailyHistory, dailyDate).currentStreak
+        : undefined;
+
+      return (
+        <Suspense fallback={<ScreenFallback />}>
+          <PuzzleWorkspace
+            key={`gen_${genLevel.id}_${screen.runId ?? 0}`}
+            level={genLevel}
+            initialProgress={initProg}
+            replayMode={!!screen.replay}
+            alreadyCleared={!!dailyHistEntry}
+            autoOpenReveal={!!screen.autoOpenReveal}
+            dailyStreak={liveDailyStreak}
+            assistProfile={saveState.assistProfile}
+            seenTutorials={saveState.seenTutorials ?? []}
+            closeLabel="Scrapbook Hub"
+            onDailyCompleted={handleDailyCompleted}
+            onUnlimitedCompleted={handleUnlimitedCompleted}
+            onMarkTutorialSeen={handleMarkTutorialSeen}
+            onChangeAssistProfile={handleChangeAssist}
+            onSaveProgress={(lvlId, prog) => {
+              if (isDaily) {
+                handleSaveLevelProgress(lvlId, prog);
+              } else {
+                setSaveState((prev) => ({
+                  ...prev,
+                  activeUnlimitedSession:
+                    prog.status === 'solved'
+                      ? undefined
+                      : { level: genLevel, progress: prog },
+                }));
+              }
+            }}
+            onBack={() => setScreen({ view: 'hub' })}
+            onNextLevel={
+              isDaily
+                ? undefined
+                : () => {
+                    void handleStartUnlimited({
+                      mode: unlimitedMode,
+                      tier: unlimitedTier,
+                    });
+                  }
+            }
+          />
+        </Suspense>
+      );
+    }
+
     const idx = allLevels.findIndex((l) => l.id === screen.levelId);
     const activeLevel = allLevels[idx];
     if (!activeLevel) {
@@ -625,6 +850,17 @@ export const App: React.FC = () => {
         selectedChapterId={selectedChapterId}
         onSelectChapterId={setSelectedChapterId}
         onSelectLevel={(lvl) => setScreen({ view: 'play', levelId: lvl.id })}
+        onPlayDaily={(mode) => {
+          void handlePlayDaily(mode);
+        }}
+        onStartUnlimited={(opts) => {
+          void handleStartUnlimited(opts);
+        }}
+        generatingArena={generatingArena}
+        unlimitedMode={unlimitedMode}
+        unlimitedTier={unlimitedTier}
+        onChangeUnlimitedMode={setUnlimitedMode}
+        onChangeUnlimitedTier={setUnlimitedTier}
         onOpenStudio={() => setScreen({ view: 'studio' })}
         onOpenCommunity={() => setScreen({ view: 'community' })}
         onEditCustomLevel={(lvl) =>

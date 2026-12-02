@@ -38,6 +38,51 @@ export function isChapterUnlocked(
   return seenTutorials.includes(getChapterTutorialKey(chapterId));
 }
 
+export const CAMPAIGN_TUTORIAL_CHAPTER_IDS = [
+  'ch1_classics',
+  'ch2_hex',
+  'ch3_torus',
+  'ch4_fog_cages',
+  'ch5_island',
+  'ch6_dual',
+] as const;
+
+export function getAllTutorialsProgress(
+  allLevels: EligramLevel[],
+  progressByLevel: Record<string, LevelProgress>,
+  seenTutorials: string[]
+): {
+  completedCount: number;
+  totalCount: number;
+  allCompleted: boolean;
+  nextTutorialLevel?: EligramLevel;
+} {
+  let completedCount = 0;
+  let nextTutorialLevel: EligramLevel | undefined;
+
+  for (const chId of CAMPAIGN_TUTORIAL_CHAPTER_IDS) {
+    const chLevels = allLevels.filter((l) => l.chapterId === chId);
+    const done = isChapterUnlocked(
+      chId,
+      chLevels,
+      progressByLevel,
+      seenTutorials
+    );
+    if (done) {
+      completedCount++;
+    } else if (!nextTutorialLevel && chLevels[0]) {
+      nextTutorialLevel = chLevels[0];
+    }
+  }
+
+  return {
+    completedCount,
+    totalCount: CAMPAIGN_TUTORIAL_CHAPTER_IDS.length,
+    allCompleted: completedCount === CAMPAIGN_TUTORIAL_CHAPTER_IDS.length,
+    nextTutorialLevel,
+  };
+}
+
 export const INTERACTIVE_TUTORIALS: Record<string, InteractiveTutorialSpec> = {
   // =========================================================================
   // CHAPTER 1 — Classic Grids (ch1_espresso, 6×6)

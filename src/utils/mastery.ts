@@ -1,4 +1,8 @@
-import { EligramLevel, LevelProgress } from '../types/eligram';
+import {
+  DailyHistoryEntry,
+  EligramLevel,
+  LevelProgress,
+} from '../types/eligram';
 
 /**
  * Computes the fair target Par Time (in seconds) required to earn the Time Star.
@@ -286,4 +290,72 @@ export function findNextUnsolvedLevel(
   }
 
   return undefined;
+}
+
+/**
+ * Computes the player's current and all-time best Daily Puzzle streak
+ * deterministically from solved UTC date keys (`YYYY-MM-DD`).
+ */
+export function computeDailyStreaks(
+  dailyHistory: Record<string, DailyHistoryEntry> | undefined,
+  todayUtc: string
+): {
+  currentStreak: number;
+  bestStreak: number;
+  totalSolved: number;
+  solvedToday: boolean;
+} {
+  const dates = Object.keys(dailyHistory ?? {})
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  if (dates.length === 0) {
+    return {
+      currentStreak: 0,
+      bestStreak: 0,
+      totalSolved: 0,
+      solvedToday: false,
+    };
+  }
+
+  const dateSet = new Set(dates);
+  const stepDay = (utcStr: string, delta: number): string => {
+    const [y, m, d] = utcStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + delta);
+    const ny = dt.getUTCFullYear();
+    const nm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const nd = String(dt.getUTCDate()).padStart(2, '0');
+    return `${ny}-${nm}-${nd}`;
+  };
+
+  let bestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < dates.length; i++) {
+    if (stepDay(dates[i - 1], 1) === dates[i]) {
+      run++;
+      if (run > bestStreak) bestStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  const solvedToday = dateSet.has(todayUtc);
+  const yesterdayUtc = stepDay(todayUtc, -1);
+  let currentStreak = 0;
+  let cursor = solvedToday
+    ? todayUtc
+    : dateSet.has(yesterdayUtc)
+    ? yesterdayUtc
+    : '';
+  while (cursor && dateSet.has(cursor)) {
+    currentStreak++;
+    cursor = stepDay(cursor, -1);
+  }
+
+  return {
+    currentStreak,
+    bestStreak: Math.max(bestStreak, currentStreak),
+    totalSolved: dates.length,
+    solvedToday,
+  };
 }

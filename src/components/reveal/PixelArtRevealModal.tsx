@@ -9,13 +9,17 @@ import {
   getLevelParSeconds,
 } from '../../utils/mastery';
 import {
+  fetchDailyLeaderboardWithRank,
   fetchLevelLeaderboardWithRank,
+  getCachedDailyLeaderboard,
   getCachedLeaderboard,
+  getCachedMyDailyRank,
   getCachedMyLeaderboardRank,
   getSavedPlayerNickname,
   LeaderboardEntry,
   PersonalLeaderboardRank,
   submitCommunityClear,
+  submitDailyClear,
   toggleCommunityLike,
 } from '../../services/communityService';
 import { LevelCommentsFeed } from '../community/LevelCommentsFeed';
@@ -33,6 +37,8 @@ import {
   Check,
   Bookmark,
   MessageSquare,
+  Flame,
+  Copy,
 } from 'lucide-react';
 
 interface PixelArtRevealModalProps {
@@ -42,6 +48,7 @@ interface PixelArtRevealModalProps {
   hintsUsed?: number;
   earnedStars?: 1 | 2 | 3;
   isReplayRun?: boolean;
+  dailyStreak?: number;
   closeLabel?: string;
   initialLiked?: boolean;
   isBookmarked?: boolean;
@@ -59,6 +66,7 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   hintsUsed = 0,
   earnedStars,
   isReplayRun = false,
+  dailyStreak,
   closeLabel = 'Scrapbook Hub',
   initialLiked = false,
   isBookmarked = false,
@@ -78,21 +86,30 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   const parMet = elapsedSeconds <= parSeconds;
 
   const comm = level.communityMeta;
+  const daily = level.dailyMeta;
+  const unl = level.unlimitedMeta;
   const isUnverifiedCommunity = !!comm && comm.isVerified === false;
   const [liked, setLiked] = useState<boolean>(initialLiked);
   const [likesCount, setLikesCount] = useState<number>(comm?.likesCount ?? 0);
+  const [copiedSeed, setCopiedSeed] = useState<boolean>(false);
   const [playerName, setPlayerName] = useState<string>(() =>
     getSavedPlayerNickname()
   );
   const [postingScore, setPostingScore] = useState(false);
   const [scorePosted, setScorePosted] = useState(false);
   const [scoreError, setScoreError] = useState('');
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
-    comm && !isUnverifiedCommunity ? getCachedLeaderboard(comm.dbId) ?? [] : []
-  );
-  const [myRank, setMyRank] = useState<PersonalLeaderboardRank | null>(() =>
-    comm && !isUnverifiedCommunity ? getCachedMyLeaderboardRank(comm.dbId) : null
-  );
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => {
+    if (daily) return getCachedDailyLeaderboard(daily.dailyDate) ?? [];
+    return comm && !isUnverifiedCommunity
+      ? getCachedLeaderboard(comm.dbId) ?? []
+      : [];
+  });
+  const [myRank, setMyRank] = useState<PersonalLeaderboardRank | null>(() => {
+    if (daily) return getCachedMyDailyRank(daily.dailyDate);
+    return comm && !isUnverifiedCommunity
+      ? getCachedMyLeaderboardRank(comm.dbId)
+      : null;
+  });
 
   const [socialTab, setSocialTab] = useState<'leaderboard' | 'comments'>(
     isUnverifiedCommunity ? 'comments' : 'leaderboard'
@@ -102,6 +119,18 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   );
 
   useEffect(() => {
+    if (daily) {
+      fetchDailyLeaderboardWithRank(daily.dailyDate)
+        .then((res) => {
+          setLeaderboard(res.entries);
+          setMyRank(res.myRank);
+          if (res.myRank || res.entries.some((r) => r.isMe)) {
+            setScorePosted(true);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
     if (!comm || isUnverifiedCommunity) return;
     fetchLevelLeaderboardWithRank(comm.dbId)
       .then((res) => {
@@ -110,7 +139,7 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
         if (res.myRank || res.entries.some((r) => r.isMe)) setScorePosted(true);
       })
       .catch(() => {});
-  }, [comm?.dbId, isUnverifiedCommunity]);
+  }, [comm?.dbId, daily?.dailyDate, isUnverifiedCommunity]);
 
   const handleToggleLike = async () => {
     if (!comm) return;
@@ -126,7 +155,7 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
 
   const handlePostLeaderboard = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!comm || !noHintsMet) return;
+    if ((!comm && !daily) || !noHintsMet) return;
     const trimmed = playerName.trim();
     if (trimmed.length < 2 || trimmed.length > 24) {
       setScoreError('Enter a nickname between 2 and 24 characters.');
@@ -135,18 +164,33 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
     setPostingScore(true);
     setScoreError('');
     try {
-      await submitCommunityClear({
-        levelDbId: comm.dbId,
-        playerName: trimmed,
-        clearSeconds: elapsedSeconds,
-        hintsUsed: 0,
-        solutionHash: level.solutionHash,
-        incrementClear: false,
-      });
-      setScorePosted(true);
-      const updated = await fetchLevelLeaderboardWithRank(comm.dbId);
-      setLeaderboard(updated.entries);
-      setMyRank(updated.myRank);
+      if (daily) {
+        await submitDailyClear({
+          dailyDate: daily.dailyDate,
+          playerName: trimmed,
+          clearSeconds: elapsedSeconds,
+          hintsUsed: 0,
+          parSeconds,
+          solutionHash: level.solutionHash,
+        });
+        setScorePosted(true);
+        const updated = await fetchDailyLeaderboardWithRank(daily.dailyDate);
+        setLeaderboard(updated.entries);
+        setMyRank(updated.myRank);
+      } else if (comm) {
+        await submitCommunityClear({
+          levelDbId: comm.dbId,
+          playerName: trimmed,
+          clearSeconds: elapsedSeconds,
+          hintsUsed: 0,
+          solutionHash: level.solutionHash,
+          incrementClear: false,
+        });
+        setScorePosted(true);
+        const updated = await fetchLevelLeaderboardWithRank(comm.dbId);
+        setLeaderboard(updated.entries);
+        setMyRank(updated.myRank);
+      }
     } catch (err) {
       setScoreError(err instanceof Error ? err.message : 'Failed to post time.');
     } finally {
@@ -158,12 +202,24 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="animate-polaroid max-w-md w-full my-auto rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-5 flex flex-col items-center text-center max-h-[92vh] overflow-y-auto">
         {/* Header Stamp */}
-        <div className="w-full flex items-center justify-between text-xs text-[var(--ink-muted)] mb-2.5">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            {comm ? `${comm.shortCode} • @${comm.creatorName}` : reveal.collection}
-          </span>
-          <span className="font-mono font-semibold text-[var(--ink-primary)]">
+        <div className="w-full flex items-center justify-between text-xs text-[var(--ink-muted)] mb-2.5 gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/15 text-[var(--accent-primary)] font-semibold">
+              <Sparkles className="w-3.5 h-3.5" />
+              {comm
+                ? `${comm.shortCode} • @${comm.creatorName}`
+                : daily
+                ? `Daily • ${daily.dailyDate}`
+                : reveal.collection}
+            </span>
+            {daily && dailyStreak !== undefined && dailyStreak > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold">
+                <Flame className="w-3.5 h-3.5 fill-current" />
+                {dailyStreak}d Streak
+              </span>
+            )}
+          </div>
+          <span className="font-mono font-semibold text-[var(--ink-primary)] shrink-0">
             {isUnverifiedCommunity
               ? formatClock(elapsedSeconds)
               : `${formatClock(elapsedSeconds)} • Goal ${formatClock(parSeconds)}`}
@@ -279,6 +335,32 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
               {showPhoto ? 'Show Pixel Art' : 'Original Photo'}
             </button>
           )}
+          {unl && (
+            <button
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText(unl.seedCode)
+                  .then(() => {
+                    setCopiedSeed(true);
+                    setTimeout(() => setCopiedSeed(false), 1800);
+                  })
+                  .catch(() => {});
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--paper-border)] font-mono font-semibold text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition"
+            >
+              {copiedSeed ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  Copied {unl.seedCode}
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  Seed: {unl.seedCode}
+                </>
+              )}
+            </button>
+          )}
           {comm && (
             <>
               <button
@@ -311,10 +393,10 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
           )}
         </div>
 
-        {/* Community Social Section (Leaderboard + Comments for Verified; Comments only for Unverified) */}
-        {comm && (
+        {/* Community / Daily Social Section */}
+        {(comm || daily) && (
           <div className="mt-4 w-full rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] p-3 text-left space-y-2.5">
-            {isUnverifiedCommunity ? (
+            {isUnverifiedCommunity && comm ? (
               <>
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-primary)] pb-1 border-b border-[var(--paper-border)]">
                   <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
@@ -328,34 +410,41 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
               </>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--paper-surface)] text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setSocialTab('leaderboard')}
-                    className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition ${
-                      socialTab === 'leaderboard'
-                        ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
+                {comm ? (
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--paper-surface)] text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setSocialTab('leaderboard')}
+                      className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition ${
+                        socialTab === 'leaderboard'
+                          ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                      Top 50 ({leaderboard.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSocialTab('comments')}
+                      className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition ${
+                        socialTab === 'comments'
+                          ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      Comments ({commentsCount})
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-primary)] pb-1 border-b border-[var(--paper-border)]">
                     <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                    Top 50 ({leaderboard.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSocialTab('comments')}
-                    className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition ${
-                      socialTab === 'comments'
-                        ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    Comments ({commentsCount})
-                  </button>
-                </div>
+                    Global Daily Top 50 ({leaderboard.length})
+                  </div>
+                )}
 
-                {socialTab === 'leaderboard' ? (
+                {socialTab === 'leaderboard' || daily ? (
                   <>
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
@@ -455,13 +544,13 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                       </div>
                     )}
                   </>
-                ) : (
+                ) : comm ? (
                   <LevelCommentsFeed
                     levelDbId={comm.dbId}
                     compact={true}
                     onCommentsCountChange={(cnt) => setCommentsCount(cnt)}
                   />
-                )}
+                ) : null}
               </>
             )}
           </div>

@@ -5,6 +5,10 @@ import {
   SolverReport,
   TopologySpec,
 } from '../types/eligram';
+import type {
+  GeneratableMode,
+  GeneratePuzzleOptions,
+} from './arenaMeta';
 
 let workerInstance: Worker | null = null;
 let nextReqId = 1;
@@ -119,4 +123,17 @@ export function requestCageRescue(
       return synthesizeCageRescue(topology, solutionBits, rules);
     }
   );
+}
+
+export function requestGeneratedPuzzle(
+  options: GeneratePuzzleOptions
+): Promise<{
+  level: EligramLevel;
+  seedCode: string;
+  resolvedMode: GeneratableMode;
+}> {
+  return callWorker({ type: 'generate_puzzle', options }, async () => {
+    const { generateVerifiedPuzzle } = await import('./puzzleGenerator');
+    return generateVerifiedPuzzle(options);
+  });
 }

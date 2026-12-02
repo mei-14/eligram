@@ -739,6 +739,7 @@ export async function flushPendingCommunityClears(): Promise<void> {
   if (remaining.length < queued.length) {
     vaultFeedCache.clear();
   }
+  await flushPendingDailyClears();
 }
 
 export async function submitCommunityClear(params: {
@@ -788,6 +789,184 @@ export async function submitCommunityClear(params: {
       solutionHash: params.solutionHash,
     });
     writePendingClears(existing);
+    throw err;
+  }
+}
+
+const PENDING_DAILY_CLEARS_KEY = 'eligram_pending_daily_clears_v1';
+const dailyLeaderboardCache = new Map<string, LeaderboardEntry[]>();
+const myDailyRankCache = new Map<string, PersonalLeaderboardRank | null>();
+
+interface PendingDailyClear {
+  dailyDate: string;
+  playerName?: string;
+  clearSeconds: number;
+  hintsUsed: number;
+  parSeconds: number;
+  solutionHash: string;
+}
+
+function readPendingDailyClears(): PendingDailyClear[] {
+  try {
+    const raw = localStorage.getItem(PENDING_DAILY_CLEARS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PendingDailyClear[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingDailyClears(items: PendingDailyClear[]): void {
+  try {
+    if (items.length === 0) localStorage.removeItem(PENDING_DAILY_CLEARS_KEY);
+    else localStorage.setItem(PENDING_DAILY_CLEARS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function flushPendingDailyClears(): Promise<void> {
+  if (!supabaseInstance) return;
+  const queued = readPendingDailyClears();
+  if (queued.length === 0) return;
+  const clientId = getClientFingerprint();
+  const remaining: PendingDailyClear[] = [];
+  for (const item of queued) {
+    try {
+      const { error } = await supabaseInstance.rpc('submit_daily_clear', {
+        p_daily_date: item.dailyDate,
+        p_client_id: clientId,
+        p_player_name: item.playerName?.trim() || null,
+        p_clear_seconds: Math.max(1, Math.round(item.clearSeconds)),
+        p_hints_used: item.hintsUsed,
+        p_par_seconds: item.parSeconds,
+        p_solution_hash: item.solutionHash,
+      });
+      if (error) remaining.push(item);
+      else dailyLeaderboardCache.delete(item.dailyDate);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  writePendingDailyClears(remaining);
+}
+
+export function getCachedDailyLeaderboard(
+  dailyDate: string
+): LeaderboardEntry[] | null {
+  return dailyLeaderboardCache.get(dailyDate) ?? null;
+}
+
+export function getCachedMyDailyRank(
+  dailyDate: string
+): PersonalLeaderboardRank | null {
+  return myDailyRankCache.get(dailyDate) ?? null;
+}
+
+export async function fetchDailyLeaderboardWithRank(dailyDate: string): Promise<{
+  entries: LeaderboardEntry[];
+  myRank: PersonalLeaderboardRank | null;
+}> {
+  const clientId = getClientFingerprint();
+  const { data, error } = await getSupabase().rpc(
+    'get_daily_leaderboard_with_my_rank',
+    {
+      p_daily_date: dailyDate,
+      p_client_id: clientId,
+    }
+  );
+  if (error) {
+    throw new Error(error.message);
+  }
+  const payload = (data ?? { entries: [], my_rank: null }) as {
+    entries: {
+      id: number;
+      player_name: string;
+      clear_seconds: number;
+      stars: 1 | 2 | 3;
+      created_at: string;
+      is_me: boolean;
+    }[];
+    my_rank: RawPersonalRank | null;
+  };
+  const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
+    id: row.id,
+    playerName: row.player_name,
+    clearSeconds: row.clear_seconds,
+    stars: row.stars,
+    createdAt: row.created_at,
+    isMe: !!row.is_me,
+  }));
+  const myRank: PersonalLeaderboardRank | null = payload.my_rank
+    ? {
+        id: payload.my_rank.id,
+        playerName: payload.my_rank.player_name,
+        clearSeconds: payload.my_rank.clear_seconds,
+        stars: payload.my_rank.stars,
+        createdAt: payload.my_rank.created_at,
+        rank: payload.my_rank.rank,
+        totalEntries: payload.my_rank.total_entries,
+      }
+    : null;
+
+  dailyLeaderboardCache.set(dailyDate, entries);
+  myDailyRankCache.set(dailyDate, myRank);
+  return { entries, myRank };
+}
+
+export async function submitDailyClear(params: {
+  dailyDate: string;
+  playerName?: string;
+  clearSeconds: number;
+  hintsUsed: number;
+  parSeconds: number;
+  solutionHash: string;
+}): Promise<{ stars: 1 | 2 | 3; postedToLeaderboard: boolean }> {
+  const clientId = getClientFingerprint();
+  if (params.playerName && params.playerName.trim().length >= 2) {
+    savePlayerNickname(params.playerName);
+  }
+  try {
+    const { data, error } = await getSupabase().rpc('submit_daily_clear', {
+      p_daily_date: params.dailyDate,
+      p_client_id: clientId,
+      p_player_name: params.playerName?.trim() || null,
+      p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
+      p_hints_used: params.hintsUsed,
+      p_par_seconds: Math.max(30, Math.round(params.parSeconds)),
+      p_solution_hash: params.solutionHash,
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    const res = data as { stars: 1 | 2 | 3; posted_to_leaderboard: boolean };
+    dailyLeaderboardCache.delete(params.dailyDate);
+    return {
+      stars: res.stars,
+      postedToLeaderboard: res.posted_to_leaderboard,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    const isValidationErr =
+      msg.includes('already taken') ||
+      msg.includes('username') ||
+      msg.includes('Future daily') ||
+      msg.includes('Solution hash');
+    if (!isValidationErr) {
+      const existing = readPendingDailyClears().filter(
+        (q) => q.dailyDate !== params.dailyDate
+      );
+      existing.push({
+        dailyDate: params.dailyDate,
+        playerName: params.playerName,
+        clearSeconds: params.clearSeconds,
+        hintsUsed: params.hintsUsed,
+        parSeconds: params.parSeconds,
+        solutionHash: params.solutionHash,
+      });
+      writePendingDailyClears(existing);
+    }
     throw err;
   }
 }

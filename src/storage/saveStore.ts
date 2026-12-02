@@ -1,4 +1,9 @@
-import { EligramLevel, EligramSaveState, LevelProgress } from '../types/eligram';
+import {
+  DailyHistoryEntry,
+  EligramLevel,
+  EligramSaveState,
+  LevelProgress,
+} from '../types/eligram';
 
 const DB_NAME = 'eligram_save_db';
 const STORE_NAME = 'kv';
@@ -264,9 +269,10 @@ function stripCustomLevelsForCloud(levels: EligramLevel[]): EligramLevel[] {
 export function buildCloudSavePayload(
   state: EligramSaveState
 ): Partial<EligramSaveState> {
-  // Strip raw camera base64 photos & community transient boards to keep cloud payload compact
+  // Strip raw camera base64 photos & ephemeral Unlimited boards to keep cloud payload compact
   const compactProgress: Record<string, LevelProgress> = {};
   for (const [lvlId, prog] of Object.entries(state.progressByLevel)) {
+    if (lvlId.startsWith('unl_')) continue;
     if (prog.status === 'unstarted' && countNonZeroCells(prog.cells) === 0) {
       continue;
     }
@@ -287,6 +293,8 @@ export function buildCloudSavePayload(
     seenTutorials: state.seenTutorials ?? [],
     bookmarkedCommunityIds: state.bookmarkedCommunityIds ?? [],
     displayName: state.displayName,
+    dailyHistory: state.dailyHistory ?? {},
+    unlimitedSolvedCount: state.unlimitedSolvedCount ?? 0,
     progressByLevel: compactProgress,
     customLevels: stripCustomLevelsForCloud(state.customLevels ?? []),
   };
@@ -350,11 +358,34 @@ export function mergeSaveStates(
     ])
   );
 
+  // Merge Daily History per UTC date, keeping higher stars and faster time
+  const mergedDailyHistory: Record<string, DailyHistoryEntry> = {
+    ...(remote.dailyHistory ?? {}),
+  };
+  for (const [dt, locEntry] of Object.entries(local.dailyHistory ?? {})) {
+    const remEntry = mergedDailyHistory[dt];
+    if (!remEntry) {
+      mergedDailyHistory[dt] = locEntry;
+    } else if (locEntry.stars > remEntry.stars) {
+      mergedDailyHistory[dt] = locEntry;
+    } else if (
+      locEntry.stars === remEntry.stars &&
+      locEntry.seconds < remEntry.seconds
+    ) {
+      mergedDailyHistory[dt] = locEntry;
+    }
+  }
+
   return {
     ...local,
     seenTutorials,
     bookmarkedCommunityIds,
     displayName: remote.displayName || local.displayName,
+    dailyHistory: mergedDailyHistory,
+    unlimitedSolvedCount: Math.max(
+      local.unlimitedSolvedCount ?? 0,
+      remote.unlimitedSolvedCount ?? 0
+    ),
     progressByLevel: mergedProgress,
     customLevels: Array.from(mergedCustomMap.values()),
   };
