@@ -30,6 +30,10 @@ import {
   GeneratableMode,
   generateVerifiedPuzzle,
 } from '../puzzleGenerator';
+import {
+  ALL_PIXEL_BLUEPRINTS,
+  SINGLE_ISLAND_BLUEPRINTS,
+} from '../pixelArtBlueprints';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing and balanced chapter difficulty', () => {
@@ -664,5 +668,122 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     });
     expect(gentleDualOnly.resolvedMode).toBe('dual_linked');
     expect(gentleDualOnly.level.difficulty.maxTier).toBe(1);
+  });
+
+  it('audits all curated pixel-art & single-island blueprints and verifies recognizable multi-color Unlimited reveals', () => {
+    expect(ALL_PIXEL_BLUEPRINTS.length).toBeGreaterThanOrEqual(70);
+    expect(SINGLE_ISLAND_BLUEPRINTS.length).toBeGreaterThanOrEqual(18);
+
+    const knownBaseTitles = new Set<string>();
+
+    for (const bp of ALL_PIXEL_BLUEPRINTS) {
+      knownBaseTitles.add(bp.title);
+      expect(bp.rows.length, `Blueprint ${bp.id} row count`).toBe(bp.size);
+      let filledCount = 0;
+      for (const r of bp.rows) {
+        expect(r.length, `Blueprint ${bp.id} row width`).toBe(bp.size);
+        for (const ch of r) {
+          expect(['.', '1', '2', '3']).toContain(ch);
+          if (ch !== '.') filledCount++;
+        }
+      }
+      expect(filledCount, `Blueprint ${bp.id} must not be empty`).toBeGreaterThan(
+        4
+      );
+      expect(bp.colorways.length).toBeGreaterThanOrEqual(1);
+    }
+
+    for (const ibp of SINGLE_ISLAND_BLUEPRINTS) {
+      knownBaseTitles.add(ibp.title);
+      expect(ibp.rows.length, `Island blueprint ${ibp.id} row count`).toBe(
+        ibp.size
+      );
+      const S = ibp.size;
+      const graph = buildTopologyGraph({ kind: 'square', width: S, height: S });
+      const bits: number[] = [];
+      for (const r of ibp.rows) {
+        expect(r.length, `Island blueprint ${ibp.id} row width`).toBe(S);
+        for (const ch of r) {
+          expect(['.', '1', '2', '3']).toContain(ch);
+          bits.push(ch !== '.' ? 1 : 0);
+        }
+      }
+
+      // Zero 2x2 solid blocks
+      for (const quad of graph.quads2x2) {
+        const solid =
+          bits[quad[0]] === 1 &&
+          bits[quad[1]] === 1 &&
+          bits[quad[2]] === 1 &&
+          bits[quad[3]] === 1;
+        expect(
+          solid,
+          `Island blueprint ${ibp.id} must have zero 2x2 solid blocks`
+        ).toBe(false);
+      }
+
+      // Single orthogonally connected component
+      const filled = bits
+        .map((v, idx) => (v === 1 ? idx : -1))
+        .filter((idx) => idx >= 0);
+      expect(filled.length).toBeGreaterThan(4);
+      const visited = new Set<number>([filled[0]]);
+      const q = [filled[0]];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const nb of graph.neighbors[cur]) {
+          if (bits[nb] === 1 && !visited.has(nb)) {
+            visited.add(nb);
+            q.push(nb);
+          }
+        }
+      }
+      expect(
+        visited.size,
+        `Island blueprint ${ibp.id} must be 1 connected orthogonal island`
+      ).toBe(filled.length);
+    }
+
+    // Verify generated Unlimited puzzles across all 6 modes carry curated titles & synced colorGrids
+    const modes: GeneratableMode[] = [
+      'standard',
+      'hex',
+      'torus',
+      'fog_cages',
+      'single_island',
+      'dual_linked',
+    ];
+    for (const mode of modes) {
+      const gen = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode,
+        tier: 'random',
+      });
+      const reveal = gen.level.reveal!;
+      expect(reveal).toBeDefined();
+      const matchesCurated = Array.from(knownBaseTitles).some((t) =>
+        reveal.title.endsWith(t)
+      );
+      expect(
+        matchesCurated,
+        `Generated ${mode} title "${reveal.title}" must come from curated subjects`
+      ).toBe(true);
+
+      const solvedBits = gen.level.unlimitedMeta!.solutionBits;
+      if (gen.level.topology.kind === 'dual') {
+        const N = gen.level.topology.width * gen.level.topology.height;
+        const merged = reveal.dualMergedGrid!;
+        expect(merged.length).toBe(N);
+        for (let i = 0; i < N; i++) {
+          const anyFilled = solvedBits[i] === 1 || solvedBits[N + i] === 1;
+          expect(merged[i] > 0).toBe(anyFilled);
+        }
+      } else {
+        expect(reveal.colorGrid.length).toBe(solvedBits.length);
+        for (let i = 0; i < solvedBits.length; i++) {
+          expect(reveal.colorGrid[i] > 0).toBe(solvedBits[i] === 1);
+        }
+      }
+    }
   });
 });
