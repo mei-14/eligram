@@ -20,9 +20,9 @@ export const PRECOMPUTED_CAMPAIGN_META: Record<string, PrecomputedCampaignEntry>
   ch1_toadstool: { difficulty: { maxTier: 1, label: 'Gentle' } },
   ch1_monstera: { difficulty: { maxTier: 2, label: 'Clever' } },
   ch1_sailboat: { difficulty: { maxTier: 1, label: 'Gentle' } },
-  ch1_calico: { difficulty: { maxTier: 2, label: 'Clever' } },
+  ch1_bookshelf: { difficulty: { maxTier: 2, label: 'Clever' } },
   ch1_ramen: { difficulty: { maxTier: 3, label: 'Tricky' } },
-  ch1_gramophone: { difficulty: { maxTier: 3, label: 'Tricky' } },
+  ch1_windmill: { difficulty: { maxTier: 3, label: 'Tricky' } },
   ch1_pagoda: { difficulty: { maxTier: 4, label: 'Expert' } },
   ch7_campfire: {
     difficulty: { maxTier: 4, label: 'Expert' },
@@ -233,35 +233,17 @@ export const PRECOMPUTED_CAMPAIGN_META: Record<string, PrecomputedCampaignEntry>
     ],
   },
 
-  // Chapter 6 (12)
+  // Chapter 6 (12 — pure Dual-Grid logic, zero cages)
   ch6_tea: { difficulty: { maxTier: 1, label: 'Gentle' } },
   ch6_sun_moon: { difficulty: { maxTier: 1, label: 'Gentle' } },
   ch6_key_lock: { difficulty: { maxTier: 1, label: 'Gentle' } },
-  ch6_twin_koi: {
-    difficulty: { maxTier: 3, label: 'Tricky' },
-    cages: [
-      { id: 'ch6_twin_koi_cg_0', cells: [1, 9, 0], operator: 'eq', value: 2, colorIndex: 0 },
-      { id: 'ch6_twin_koi_cg_1', cells: [8, 16], operator: 'eq', value: 1, colorIndex: 1 },
-    ],
-  },
   ch6_butterflies: { difficulty: { maxTier: 2, label: 'Clever' } },
   ch6_sailboat_gull: { difficulty: { maxTier: 2, label: 'Clever' } },
+  ch6_twin_koi: { difficulty: { maxTier: 2, label: 'Clever' } },
   ch6_crowns: { difficulty: { maxTier: 2, label: 'Clever' } },
   ch6_alpine: { difficulty: { maxTier: 3, label: 'Tricky' } },
+  ch6_phoenix_frost: { difficulty: { maxTier: 3, label: 'Tricky' } },
   ch6_shrine_torii: { difficulty: { maxTier: 4, label: 'Expert' } },
-  ch6_phoenix_frost: {
-    difficulty: { maxTier: 4, label: 'Expert' },
-    cages: [
-      { id: 'ch6_phoenix_frost_cg_0', cells: [115, 105, 114], operator: 'eq', value: 0, colorIndex: 0 },
-      { id: 'ch6_phoenix_frost_cg_1', cells: [116, 106, 126], operator: 'eq', value: 1, colorIndex: 1 },
-      { id: 'ch6_phoenix_frost_cg_2', cells: [168, 158, 178], operator: 'eq', value: 2, colorIndex: 0 },
-    ],
-  },
   ch6_bridge_moon: { difficulty: { maxTier: 5, label: 'Grandmaster' } },
-  ch6_celestial_dragons: {
-    difficulty: { maxTier: 5, label: 'Grandmaster' },
-    cages: [
-      { id: 'ch6_celestial_dragons_cg_0', cells: [138, 127, 149], operator: 'eq', value: 0, colorIndex: 0 },
-    ],
-  },
+  ch6_celestial_dragons: { difficulty: { maxTier: 5, label: 'Grandmaster' } },
 };

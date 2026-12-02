@@ -232,3 +232,58 @@ export function ensureAccurateSolvedStars(
 
   return anyChanged ? next : progressByLevel;
 }
+
+/**
+ * Finds the next unsolved puzzle after `activeLevel`:
+ * 1. Scans forward within `activeLevel`'s chapter, skipping already-solved puzzles.
+ * 2. Wraps to earlier unsolved puzzles in the same chapter so skipped puzzles aren't missed.
+ * 3. When browsing "All Chapters" (`selectedChapterId === 'all'`) on a built-in campaign
+ *    chapter, continues scanning subsequent (and then earlier) campaign chapters.
+ * 4. Returns `undefined` when no unsolved puzzles remain in the active list/scope.
+ */
+export function findNextUnsolvedLevel(
+  activeLevel: EligramLevel,
+  allLevels: EligramLevel[],
+  progressByLevel: Record<string, LevelProgress>,
+  selectedChapterId: string = 'all'
+): EligramLevel | undefined {
+  const isUnsolved = (lvl: EligramLevel) =>
+    lvl.id !== activeLevel.id && progressByLevel[lvl.id]?.status !== 'solved';
+
+  const sameChapter = allLevels.filter(
+    (l) => l.chapterId === activeLevel.chapterId
+  );
+  const posInChapter = sameChapter.findIndex((l) => l.id === activeLevel.id);
+
+  if (posInChapter >= 0) {
+    for (let i = posInChapter + 1; i < sameChapter.length; i++) {
+      if (isUnsolved(sameChapter[i])) return sameChapter[i];
+    }
+    for (let i = 0; i < posInChapter; i++) {
+      if (isUnsolved(sameChapter[i])) return sameChapter[i];
+    }
+  }
+
+  // If filtered to a single chapter or playing a personal Custom Puzzle, stop when that chapter is complete
+  if (
+    selectedChapterId !== 'all' ||
+    activeLevel.chapterId === 'ch7_keepsakes'
+  ) {
+    return undefined;
+  }
+
+  const campaignPool = allLevels.filter(
+    (l) => l.chapterId !== 'ch7_keepsakes'
+  );
+  const posInPool = campaignPool.findIndex((l) => l.id === activeLevel.id);
+  if (posInPool >= 0) {
+    for (let i = posInPool + 1; i < campaignPool.length; i++) {
+      if (isUnsolved(campaignPool[i])) return campaignPool[i];
+    }
+    for (let i = 0; i < posInPool; i++) {
+      if (isUnsolved(campaignPool[i])) return campaignPool[i];
+    }
+  }
+
+  return undefined;
+}

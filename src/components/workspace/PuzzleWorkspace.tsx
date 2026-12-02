@@ -21,10 +21,9 @@ import { HexBoard } from '../board/HexBoard';
 import { DualGridBoard } from '../board/DualGridBoard';
 import { PixelArtRevealModal } from '../reveal/PixelArtRevealModal';
 import {
-  ModeTutorialModal,
-  resolveTutorialCategory,
-  TutorialCategory,
-} from '../tutorial/ModeTutorialModal';
+  INTERACTIVE_TUTORIALS,
+  getChapterTutorialKey,
+} from '../tutorial/interactiveTutorials';
 import { computeSolutionHash } from '../../engine/topology';
 import { propagateLineExact } from '../../engine/linePropagator';
 import { requestBoardAssist } from '../../engine/workerClient';
@@ -53,7 +52,7 @@ import {
   Check,
   X,
   Sparkles,
-  HelpCircle,
+  GraduationCap,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -77,7 +76,7 @@ interface PuzzleWorkspaceProps {
   onLikeToggled?: (liked: boolean, likesCount: number) => void;
   onToggleBookmark?: () => void;
   onVerifiedClear?: (clearSeconds: number) => void;
-  onMarkTutorialSeen: (category: TutorialCategory) => void;
+  onMarkTutorialSeen: (tutorialKey: string) => void;
   onChangeAssistProfile: (p: AssistProfile) => void;
   onSaveProgress: (levelId: string, progress: LevelProgress) => void;
   onBack: () => void;
@@ -147,17 +146,31 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     (initialProgress?.unlockedReveal !== undefined &&
       initialProgress?.bestSeconds !== undefined);
 
-  const tutorialCategory = useMemo(
-    () => resolveTutorialCategory(level),
-    [level]
+  const tutorialSpec = INTERACTIVE_TUTORIALS[level.id];
+  const tutorialStorageKey = getChapterTutorialKey(level.chapterId);
+  const shouldAutoStartTutorial =
+    !verificationMode &&
+    !!tutorialSpec &&
+    !hadPriorSolve &&
+    !seenTutorials.includes(tutorialStorageKey);
+
+  const [tutorialActive, setTutorialActive] = useState<boolean>(
+    () => shouldAutoStartTutorial
   );
-  const [showTutorial, setShowTutorial] = useState<boolean>(
-    () => !verificationMode && !seenTutorials.includes(resolveTutorialCategory(level))
-  );
+  const [tutorialStepIdx, setTutorialStepIdx] = useState<number>(0);
+  const [tutorialNudge, setTutorialNudge] = useState<string>('');
+  const activeTutorialStep =
+    tutorialActive && tutorialSpec
+      ? tutorialSpec.steps[tutorialStepIdx] ?? null
+      : null;
+  const isGuidedTutorialStep =
+    !!activeTutorialStep && activeTutorialStep.kind !== 'free_finish';
+
   // Single atomic history object so rapid Undo/Redo spam never drops a click!
   const [history, setHistory] = useState<BoardHistory>(() => {
     const startCells =
       !replayMode &&
+      !shouldAutoStartTutorial &&
       initialProgress?.cells &&
       initialProgress.cells.length === level.cellCount
         ? [...initialProgress.cells]
@@ -179,10 +192,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const hadPriorSolveRef = useRef<boolean>(hadPriorSolve);
   hadPriorSolveRef.current = hadPriorSolve;
   const solvedSnapshotRef = useRef<LevelProgress | null>(null);
+  const trialBaseHistoryLenRef = useRef<number>(0);
 
   // Single simplified Trial Mode snapshot (null = normal ink, number[] = pre-trial confirmed board)
   const [trialBaseCells, setTrialBaseCells] = useState<number[] | null>(() =>
     !replayMode &&
+    !shouldAutoStartTutorial &&
     initialProgress?.whatIfStack &&
     initialProgress.whatIfStack.length > 0
       ? [...initialProgress.whatIfStack[0].snapshotCells]
@@ -190,10 +205,17 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   );
 
   const [manualStrikes, setManualStrikes] = useState<Set<string>>(
-    () => new Set(replayMode ? [] : initialProgress?.manualClueStrikes ?? [])
+    () =>
+      new Set(
+        replayMode || shouldAutoStartTutorial
+          ? []
+          : initialProgress?.manualClueStrikes ?? []
+      )
   );
-  const [elapsed, setElapsed] = useState<number>(
-    () => (replayMode ? 0 : initialProgress?.elapsedSeconds ?? 0)
+  const [elapsed, setElapsed] = useState<number>(() =>
+    replayMode || shouldAutoStartTutorial
+      ? 0
+      : initialProgress?.elapsedSeconds ?? 0
   );
   const [hintsUsed, setHintsUsed] = useState<number>(
     () => (replayMode ? 0 : initialProgress?.hintsUsed ?? 0)
@@ -302,7 +324,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   );
 
   const accumulatedMsRef = useRef<number>(
-    (replayMode ? 0 : initialProgress?.elapsedSeconds ?? 0) * 1000
+    (replayMode || shouldAutoStartTutorial
+      ? 0
+      : initialProgress?.elapsedSeconds ?? 0) * 1000
   );
   const activeSinceMsRef = useRef<number | null>(null);
 
@@ -356,13 +380,21 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     setZoom(1);
     setPanMode(false);
     setHintOpen(false);
-    const cat = resolveTutorialCategory(level);
-    setShowTutorial(!verificationMode && !seenTutorials.includes(cat));
+    trialBaseHistoryLenRef.current = 0;
+    const nextSpec = INTERACTIVE_TUTORIALS[level.id];
+    const autoTut =
+      !verificationMode &&
+      !!nextSpec &&
+      !alreadySolved &&
+      !seenTutorials.includes(getChapterTutorialKey(level.chapterId));
+    setTutorialActive(autoTut);
+    setTutorialStepIdx(0);
+    setTutorialNudge('');
   }, [level.id]);
 
-  // Exact wall-clock timer while unsolved & visible (pauses cleanly on Rules modal or hidden tab)
+  // Exact wall-clock timer while unsolved & visible (pauses cleanly during guided tutorial steps or hidden tab)
   useEffect(() => {
-    if (isSolved || showTutorial) {
+    if (isSolved || isGuidedTutorialStep) {
       if (activeSinceMsRef.current !== null) {
         accumulatedMsRef.current += Math.max(
           0,
@@ -415,7 +447,45 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       document.removeEventListener('visibilitychange', onVis);
       pauseClock();
     };
-  }, [isSolved, showTutorial, getLiveElapsedSeconds]);
+  }, [isSolved, isGuidedTutorialStep, getLiveElapsedSeconds]);
+
+  // Auto-advance Chapter 3's Seam-Pan step when the player shifts the Torus seam
+  useEffect(() => {
+    if (
+      tutorialActive &&
+      tutorialSpec &&
+      activeTutorialStep?.kind === 'pan_torus' &&
+      (panOffset.r !== 0 || panOffset.c !== 0)
+    ) {
+      soundFX.playLineComplete();
+      const nextIdx = tutorialStepIdx + 1;
+      setTutorialNudge('');
+      if (nextIdx >= tutorialSpec.steps.length) {
+        onMarkTutorialSeen(tutorialStorageKey);
+        setTutorialActive(false);
+      } else {
+        if (tutorialSpec.steps[nextIdx].kind === 'free_finish') {
+          onMarkTutorialSeen(tutorialStorageKey);
+        }
+        setTutorialStepIdx(nextIdx);
+      }
+    }
+  }, [
+    panOffset.r,
+    panOffset.c,
+    tutorialActive,
+    tutorialSpec,
+    activeTutorialStep?.kind,
+    tutorialStepIdx,
+    onMarkTutorialSeen,
+    tutorialStorageKey,
+  ]);
+
+  // Clear tool-mismatch nudge automatically once the player switches to the requested tool
+  useEffect(() => {
+    if (!tutorialNudge) return;
+    setTutorialNudge('');
+  }, [activeTool]);
 
   // Debounced off-thread solver telemetry so spamming Undo/Redo stays silky-smooth
   useEffect(() => {
@@ -645,11 +715,22 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     onBack();
   }, [level.id, onSaveProgress, onBack]);
 
+  const isGuidedStepRef = useRef<boolean>(isGuidedTutorialStep);
+  isGuidedStepRef.current = isGuidedTutorialStep;
+  const trialActiveRef = useRef<boolean>(trialBaseCells !== null);
+  trialActiveRef.current = trialBaseCells !== null;
+
   const handleUndo = useCallback(() => {
-    if (isSolvedRef.current) return;
+    if (isSolvedRef.current || isGuidedStepRef.current) return;
     setHintOpen(false);
     const h = historyRef.current;
     if (h.past.length === 0) return;
+    if (
+      trialActiveRef.current &&
+      h.past.length <= trialBaseHistoryLenRef.current
+    ) {
+      return;
+    }
     const prevSnap = h.past[h.past.length - 1];
     const nextHist: BoardHistory = {
       cells: prevSnap.cells,
@@ -665,7 +746,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   }, []);
 
   const handleRedo = useCallback(() => {
-    if (isSolvedRef.current) return;
+    if (isSolvedRef.current || isGuidedStepRef.current) return;
     setHintOpen(false);
     const h = historyRef.current;
     if (h.future.length === 0) return;
@@ -754,6 +835,11 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       setHistory(solvedHist);
       setTrialBaseCells(null);
       setLastEarnedStars(stars);
+      setTutorialActive(false);
+      setTutorialNudge('');
+      if (tutorialSpec) {
+        onMarkTutorialSeen(tutorialStorageKey);
+      }
       soundFX.playRevealBloom();
 
       if (verificationMode && onVerifiedClear) {
@@ -823,13 +909,68 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       setShowRevealModal(true);
       return true;
     },
-    [level, parSeconds, verificationMode, onVerifiedClear, onSaveProgress]
+    [
+      level,
+      parSeconds,
+      verificationMode,
+      onVerifiedClear,
+      onSaveProgress,
+      tutorialSpec,
+      onMarkTutorialSeen,
+      tutorialStorageKey,
+    ]
   );
 
   const handleApplyCells = useCallback(
-    (updates: { cell: number; state: CellVal }[]) => {
-      if (isSolvedRef.current || updates.length === 0) return;
+    (rawUpdates: { cell: number; state: CellVal }[]) => {
+      if (isSolvedRef.current || rawUpdates.length === 0) return;
       setHintOpen(false);
+
+      let updates = rawUpdates;
+      if (tutorialActive && activeTutorialStep) {
+        if (activeTutorialStep.kind === 'pan_torus') {
+          setTutorialNudge(
+            'Use the Shift Seam (◀ ▶ ▲ ▼) arrows at the bottom toolbar for this step (or click Skip Tutorial).'
+          );
+          return;
+        }
+        if (
+          activeTutorialStep.kind === 'fill' ||
+          activeTutorialStep.kind === 'cross'
+        ) {
+          const expectedState: CellVal =
+            activeTutorialStep.kind === 'fill' ? 1 : 2;
+          if (activeTool !== expectedState) {
+            setTutorialNudge(
+              expectedState === 1
+                ? 'Switch to Fill (■) at the bottom-left (or press 1 / F) first!'
+                : 'Switch to Cross (×) at the bottom-left (or press 2 / X) first!'
+            );
+            return;
+          }
+          const targetSet = new Set(activeTutorialStep.targetCells ?? []);
+          updates = rawUpdates.filter(
+            (u) =>
+              targetSet.has(u.cell) &&
+              u.state === expectedState &&
+              historyRef.current.cells[u.cell] !== expectedState
+          );
+          if (updates.length === 0) {
+            const touchedCompletedTarget = rawUpdates.some(
+              (u) =>
+                targetSet.has(u.cell) &&
+                historyRef.current.cells[u.cell] === expectedState
+            );
+            if (!touchedCompletedTarget) {
+              setTutorialNudge(
+                'Mark the highlighted glowing squares for this step first (or click Skip Tutorial).'
+              );
+            }
+            return;
+          }
+          setTutorialNudge('');
+        }
+      }
 
       const h = historyRef.current;
       const prev = h.cells;
@@ -885,7 +1026,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       }
 
       let autoCrossedLine = false;
-      if (assistProfile !== 'pure' && placedFill) {
+      if (assistProfile !== 'pure' && placedFill && !isGuidedTutorialStep) {
         const boardArr = new Uint8Array(next);
         for (const line of level.lines) {
           if (!line.cells.some((idx) => justFilledCells.has(idx))) continue;
@@ -936,16 +1077,58 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       historyRef.current = nextHist;
       setHistory(nextHist);
 
-      if (autoCrossedLine) soundFX.playLineComplete();
+      let advancedTutorial = false;
+      if (
+        tutorialActive &&
+        tutorialSpec &&
+        activeTutorialStep &&
+        (activeTutorialStep.kind === 'fill' ||
+          activeTutorialStep.kind === 'cross') &&
+        activeTutorialStep.targetCells
+      ) {
+        const expectedState: CellVal =
+          activeTutorialStep.kind === 'fill' ? 1 : 2;
+        const stepComplete = activeTutorialStep.targetCells.every(
+          (idx) => next[idx] === expectedState
+        );
+        if (stepComplete) {
+          advancedTutorial = true;
+          const nextStepIdx = tutorialStepIdx + 1;
+          setTutorialNudge('');
+          if (nextStepIdx >= tutorialSpec.steps.length) {
+            onMarkTutorialSeen(tutorialStorageKey);
+            setTutorialActive(false);
+          } else {
+            if (tutorialSpec.steps[nextStepIdx].kind === 'free_finish') {
+              onMarkTutorialSeen(tutorialStorageKey);
+            }
+            setTutorialStepIdx(nextStepIdx);
+          }
+        }
+      }
+
+      if (autoCrossedLine || advancedTutorial) soundFX.playLineComplete();
       else if (placedFill) soundFX.playFill();
       else if (placedCross) soundFX.playCross();
 
       void checkSolutionAndComplete(next);
     },
-    [assistProfile, level, checkSolutionAndComplete]
+    [
+      assistProfile,
+      level,
+      checkSolutionAndComplete,
+      tutorialActive,
+      tutorialSpec,
+      activeTutorialStep,
+      activeTool,
+      isGuidedTutorialStep,
+      tutorialStepIdx,
+      onMarkTutorialSeen,
+      tutorialStorageKey,
+    ]
   );
 
-  const executeFullRestart = () => {
+  const executeFullRestart = (launchTutorial = false) => {
     const freshCells = Array(level.cellCount).fill(0);
     const prevProg = initialProgressRef.current;
     const priorSolved = hadPriorSolveRef.current;
@@ -954,12 +1137,18 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       setIsReplaySession(true);
     }
 
+    const runTut =
+      launchTutorial ||
+      (!!tutorialSpec &&
+        !verificationMode &&
+        !seenTutorials.includes(tutorialStorageKey));
+
     solvedSnapshotRef.current = null;
     isSolvedRef.current = false;
     setIsSolved(false);
     accumulatedMsRef.current = 0;
     activeSinceMsRef.current =
-      !showTutorial && document.visibilityState !== 'hidden'
+      !runTut && document.visibilityState !== 'hidden'
         ? performance.now()
         : null;
     elapsedRef.current = 0;
@@ -967,6 +1156,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     hintsUsedRef.current = 0;
     setHintsUsed(0);
     hintChargedStepRef.current = -1;
+    trialBaseHistoryLenRef.current = 0;
     setShowRevealModal(false);
     const resetHist: BoardHistory = {
       cells: freshCells,
@@ -982,6 +1172,14 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     setHintOpen(false);
     setConfirmingHint(false);
     setConfirmingReset(false);
+    setTutorialNudge('');
+    if (runTut && tutorialSpec) {
+      setActiveTool(tutorialSpec.steps[0]?.kind === 'cross' ? 2 : 1);
+      setTutorialStepIdx(0);
+      setTutorialActive(true);
+    } else {
+      setTutorialActive(false);
+    }
 
     // Only clear stored progress if the puzzle has NOT already been solved!
     // During a Replay of an already-solved puzzle, keep the saved solved record untouched.
@@ -1015,9 +1213,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     }
   };
 
+  const skipInteractiveTutorial = () => {
+    setTutorialActive(false);
+    setTutorialNudge('');
+    onMarkTutorialSeen(tutorialStorageKey);
+  };
+
   // --- Simplified Zero-Confusion Trial Mode ---
   const startTrialMode = () => {
-    if (isSolved || trialBaseCells !== null) return;
+    if (isSolved || isGuidedTutorialStep || trialBaseCells !== null) return;
+    trialBaseHistoryLenRef.current = historyRef.current.past.length;
     setTrialBaseCells([...cells]);
   };
 
@@ -1029,15 +1234,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const clearTrialMarks = () => {
     if (!trialBaseCells) return;
     const restored = [...trialBaseCells];
+    const baseLen = Math.min(
+      trialBaseHistoryLenRef.current,
+      historyRef.current.past.length
+    );
     setTrialBaseCells(null);
     const h = historyRef.current;
     const nextHist: BoardHistory = {
       cells: restored,
       autoLocked: deriveInitialAutoLocks(level, restored),
-      past: [
-        ...h.past,
-        { cells: h.cells, autoLocked: Array.from(h.autoLocked) },
-      ],
+      past: h.past.slice(0, baseLen),
       future: [],
     };
     historyRef.current = nextHist;
@@ -1072,21 +1278,41 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   }, []);
 
   const curHint = telemetry?.nextHint;
-  const hintFocusLines = useMemo(
-    () => new Set(hintOpen && curHint ? curHint.focusLineIds : []),
-    [hintOpen, curHint]
-  );
-  const hintFocusCages = useMemo(
-    () => new Set(hintOpen && curHint ? curHint.focusCageIds : []),
-    [hintOpen, curHint]
-  );
+  const hintFocusLines = useMemo(() => {
+    if (activeTutorialStep?.focusLineIds) {
+      return new Set(activeTutorialStep.focusLineIds);
+    }
+    return new Set(hintOpen && curHint ? curHint.focusLineIds : []);
+  }, [activeTutorialStep, hintOpen, curHint]);
+
+  const hintFocusCages = useMemo(() => {
+    if (activeTutorialStep?.focusCageIds) {
+      return new Set(activeTutorialStep.focusCageIds);
+    }
+    return new Set(hintOpen && curHint ? curHint.focusCageIds : []);
+  }, [activeTutorialStep, hintOpen, curHint]);
+
   const hintPreviewCells = useMemo(() => {
     const m = new Map<number, 1 | 2>();
+    if (
+      activeTutorialStep &&
+      (activeTutorialStep.kind === 'fill' ||
+        activeTutorialStep.kind === 'cross') &&
+      activeTutorialStep.targetCells
+    ) {
+      const targetVal: 1 | 2 = activeTutorialStep.kind === 'fill' ? 1 : 2;
+      for (const idx of activeTutorialStep.targetCells) {
+        if (cells[idx] !== targetVal) {
+          m.set(idx, targetVal);
+        }
+      }
+      return m;
+    }
     if (hintOpen && curHint) {
       curHint.deductions.forEach((d) => m.set(d.cell, d.state));
     }
     return m;
-  }, [hintOpen, curHint]);
+  }, [activeTutorialStep, cells, hintOpen, curHint]);
 
   const revealHintConfirmed = () => {
     setConfirmingHint(false);
@@ -1146,6 +1372,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   );
   const hasAnyBanner =
     hasRuleBanner ||
+    !!activeTutorialStep ||
     trialBaseCells !== null ||
     confirmingHint ||
     !!(hintOpen && curHint);
@@ -1244,14 +1471,20 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             )}
           </div>
 
-          <button
-            onClick={() => setShowTutorial(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
-            title="How to Play This Puzzle Mode"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            Rules
-          </button>
+          {tutorialSpec && !verificationMode && (
+            <button
+              onClick={() => executeFullRestart(true)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                tutorialActive
+                  ? 'border-teal-500/40 bg-teal-500/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]'
+              }`}
+              title="Start or restart the interactive step-by-step tutorial"
+            >
+              <GraduationCap className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              {tutorialActive ? 'Restart Guide' : 'Tutorial'}
+            </button>
+          )}
 
           {verificationMode ? (
             <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
@@ -1261,10 +1494,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           ) : (
             <button
               onClick={handleToggleHint}
-              disabled={isSolved || !curHint}
+              disabled={isSolved || isGuidedTutorialStep || !curHint}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500/15 text-[var(--accent-amber)] text-xs font-semibold hover:bg-amber-500/25 disabled:opacity-40 transition"
               title={
-                isUnverifiedCommunity
+                isGuidedTutorialStep
+                  ? 'Follow or skip the interactive tutorial first'
+                  : isUnverifiedCommunity
                   ? 'Show next logical step'
                   : hintsUsed === 0
                   ? 'Using a hint deducts 1★ and disqualifies this run from the No-Hint Leaderboard'
@@ -1279,7 +1514,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           {isSolved && activeReveal && (
             <>
               <button
-                onClick={executeFullRestart}
+                onClick={() => executeFullRestart(false)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--paper-border)] text-xs font-semibold hover:bg-[var(--paper-elevated)] transition"
                 title="Play again from a fresh blank grid"
               >
@@ -1298,9 +1533,61 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* Mode Rule & Pedagogical Hint Banner (Zero delayed layout shift!) */}
+      {/* Mode Rule, Interactive Step-by-Step Teacher, & Pedagogical Hint Banner */}
       {hasAnyBanner && (
-        <div className="shrink-0 px-4 pt-2 flex flex-col items-center gap-1.5">
+        <div className="shrink-0 px-3 sm:px-4 pt-2 flex flex-col items-center gap-1.5">
+          {activeTutorialStep && tutorialSpec && (
+            <div className="max-w-2xl w-full rounded-2xl bg-teal-500/10 border border-teal-500/35 px-3.5 sm:px-4 py-2.5 text-xs shadow-sm space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold">
+                    <GraduationCap className="w-3 h-3" />
+                    Step {tutorialStepIdx + 1} / {tutorialSpec.steps.length}
+                  </span>
+                  <span className="font-bold text-[var(--ink-primary)]">
+                    {activeTutorialStep.title}
+                  </span>
+                </div>
+                <button
+                  onClick={skipInteractiveTutorial}
+                  className="shrink-0 px-2.5 py-1 rounded-lg border border-[var(--paper-border)] bg-[var(--paper-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] font-semibold transition"
+                  title="Skip Tutorial and play freely"
+                >
+                  Skip Tutorial
+                </button>
+              </div>
+              <p className="text-[var(--ink-primary)] leading-relaxed">
+                {activeTutorialStep.instruction}
+              </p>
+              {activeTutorialStep.targetCells &&
+                (activeTutorialStep.kind === 'fill' ||
+                  activeTutorialStep.kind === 'cross') && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <span className="font-mono font-semibold text-[var(--accent-primary)]">
+                      Progress:{' '}
+                      {
+                        activeTutorialStep.targetCells.filter(
+                          (idx) =>
+                            cells[idx] ===
+                            (activeTutorialStep.kind === 'fill' ? 1 : 2)
+                        ).length
+                      }{' '}
+                      / {activeTutorialStep.targetCells.length} squares
+                    </span>
+                    {tutorialNudge && (
+                      <span className="font-semibold text-[var(--accent-amber)]">
+                        {tutorialNudge}
+                      </span>
+                    )}
+                  </div>
+                )}
+              {!activeTutorialStep.targetCells && tutorialNudge && (
+                <div className="text-[11px] font-semibold text-[var(--accent-amber)]">
+                  {tutorialNudge}
+                </div>
+              )}
+            </div>
+          )}
           {hasRuleBanner && (
             <div className="flex flex-wrap items-center gap-3 px-3.5 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs">
               {level.rules.singleIsland && (
@@ -1503,6 +1790,8 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
                 className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   !panMode && activeTool === 1
                     ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                    : activeTutorialStep?.kind === 'fill'
+                    ? 'bg-amber-500/15 text-[var(--accent-amber)] ring-2 ring-amber-500/60'
                     : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
                 }`}
               >
@@ -1516,6 +1805,8 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
                 className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                   !panMode && activeTool === 2
                     ? 'bg-[var(--ink-primary)] text-[var(--paper-bg)] shadow'
+                    : activeTutorialStep?.kind === 'cross'
+                    ? 'bg-amber-500/15 text-[var(--accent-amber)] ring-2 ring-amber-500/60'
                     : 'bg-[var(--paper-elevated)] text-[var(--ink-muted)]'
                 }`}
               >
@@ -1541,7 +1832,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             {trialBaseCells === null ? (
               <button
                 onClick={startTrialMode}
-                disabled={isSolved}
+                disabled={isSolved || isGuidedTutorialStep}
                 className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
                 title="Sketch temporary teal test marks that you can clear or lock in anytime"
               >
@@ -1570,7 +1861,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
             {/* Torus Seam Pan Pad (when Torus active) */}
             {isTorus && (
-              <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs">
+              <div
+                className={`flex items-center gap-1 px-2 py-1 rounded-xl border text-xs transition ${
+                  activeTutorialStep?.kind === 'pan_torus'
+                    ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/50'
+                    : 'bg-[var(--paper-elevated)] border-[var(--paper-border)]'
+                }`}
+              >
                 <span className="font-mono text-[var(--ink-muted)] mr-0.5">
                   ↻:
                 </span>
@@ -1626,7 +1923,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           <div className="flex items-center gap-1 ml-auto">
             <button
               onClick={handleUndo}
-              disabled={history.past.length === 0 || isSolved}
+              disabled={
+                history.past.length === 0 ||
+                isSolved ||
+                isGuidedTutorialStep ||
+                (trialBaseCells !== null &&
+                  history.past.length <= trialBaseHistoryLenRef.current)
+              }
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:scale-95 disabled:opacity-35 transition-transform"
               title="Undo (Ctrl+Z)"
             >
@@ -1634,7 +1937,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             </button>
             <button
               onClick={handleRedo}
-              disabled={history.future.length === 0 || isSolved}
+              disabled={
+                history.future.length === 0 || isSolved || isGuidedTutorialStep
+              }
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:scale-95 disabled:opacity-35 transition-transform"
               title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
             >
@@ -1681,7 +1986,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             {confirmingReset ? (
               <div className="flex items-center gap-1">
                 <button
-                  onClick={executeFullRestart}
+                  onClick={() => executeFullRestart(false)}
                   className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition"
                 >
                   Confirm
@@ -1711,20 +2016,6 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         </div>
       </footer>
 
-      {showTutorial && (
-        <ModeTutorialModal
-          category={tutorialCategory}
-          level={level}
-          verificationMode={verificationMode}
-          onClose={() => {
-            if (!verificationMode) {
-              onMarkTutorialSeen(tutorialCategory);
-            }
-            setShowTutorial(false);
-          }}
-        />
-      )}
-
       {showRevealModal && activeReveal && (
         <PixelArtRevealModal
           level={level}
@@ -1738,7 +2029,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           isBookmarked={isBookmarked}
           onLikeToggled={onLikeToggled}
           onToggleBookmark={onToggleBookmark}
-          onReplayLevel={executeFullRestart}
+          onReplayLevel={() => executeFullRestart(false)}
           onCloseToHub={onBack}
           onNextLevel={onNextLevel}
         />

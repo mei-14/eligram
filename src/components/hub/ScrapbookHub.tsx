@@ -10,6 +10,7 @@ import {
   formatClock,
   getLevelParSeconds,
 } from '../../utils/mastery';
+import { isChapterUnlocked } from '../tutorial/interactiveTutorials';
 import {
   Sparkles,
   PlusCircle,
@@ -28,6 +29,7 @@ import {
   ArrowRight,
   Globe,
   Star,
+  GraduationCap,
 } from 'lucide-react';
 
 interface ScrapbookHubProps {
@@ -35,6 +37,8 @@ interface ScrapbookHubProps {
   allLevels: EligramLevel[];
   customLevelIds: Set<string>;
   saveState: EligramSaveState;
+  selectedChapterId: string;
+  onSelectChapterId: (chapterId: string) => void;
   onSelectLevel: (level: EligramLevel) => void;
   onOpenStudio: () => void;
   onOpenCommunity: () => void;
@@ -63,6 +67,8 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   allLevels,
   customLevelIds,
   saveState,
+  selectedChapterId,
+  onSelectChapterId: setSelectedChapterId,
   onSelectLevel,
   onOpenStudio,
   onOpenCommunity,
@@ -73,7 +79,6 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
   onToggleSound,
   onToggleGiftMode,
 }) => {
-  const [selectedChapterId, setSelectedChapterId] = useState<string>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const orderedChapters = useMemo(() => {
@@ -281,6 +286,12 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
           const chapterSolvedCount = levels.filter(
             (l) => saveState.progressByLevel[l.id]?.status === 'solved'
           ).length;
+          const chapterUnlocked = isChapterUnlocked(
+            chapter.id,
+            levels,
+            saveState.progressByLevel,
+            saveState.seenTutorials ?? []
+          );
 
           // In "All Chapters" overview, keep each non-personal row compact (3 preview puzzles + 1 "View All" card)
           const isOverviewMode = selectedChapterId === 'all';
@@ -341,13 +352,20 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 } gap-2.5 sm:gap-4`}
               >
                 {displayedLevels.map((lvl, displayIdx) => {
-                  const chapterIndex = displayIdx;
+                  const chapterIndex = levels.indexOf(lvl) >= 0 ? levels.indexOf(lvl) : displayIdx;
                   const prog = saveState.progressByLevel[lvl.id];
                   const solved = prog?.status === 'solved';
                   const inProg = prog?.status === 'in_progress';
                   const reveal =
                     prog?.unlockedReveal ?? (solved ? lvl.reveal : undefined);
                   const isCustom = customLevelIds.has(lvl.id);
+                  const isTutorialLevel =
+                    !isCustom && !chapter.isPersonalChapter && chapterIndex === 0;
+                  const isLockedByTutorial =
+                    !isCustom &&
+                    !chapter.isPersonalChapter &&
+                    chapterIndex > 0 &&
+                    !chapterUnlocked;
 
                   const markedCount = prog
                     ? prog.cells.reduce((acc, v) => acc + (v !== 0 ? 1 : 0), 0)
@@ -369,13 +387,27 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                   return (
                     <div
                       key={lvl.id}
-                      onClick={() => onSelectLevel(lvl)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') onSelectLevel(lvl);
+                      onClick={() => {
+                        if (!isLockedByTutorial) onSelectLevel(lvl);
                       }}
-                      className="group relative cursor-pointer text-left rounded-xl sm:rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-2.5 sm:p-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between"
+                      role="button"
+                      aria-disabled={isLockedByTutorial}
+                      tabIndex={isLockedByTutorial ? -1 : 0}
+                      onKeyDown={(e) => {
+                        if (
+                          !isLockedByTutorial &&
+                          (e.key === 'Enter' || e.key === ' ')
+                        ) {
+                          onSelectLevel(lvl);
+                        }
+                      }}
+                      className={`group relative text-left rounded-xl sm:rounded-2xl bg-[var(--paper-surface)] border p-2.5 sm:p-3.5 shadow-sm transition flex flex-col justify-between ${
+                        isLockedByTutorial
+                          ? 'border-[var(--paper-border)] opacity-60 cursor-not-allowed'
+                          : isTutorialLevel && !chapterUnlocked
+                          ? 'cursor-pointer border-[var(--accent-primary)] ring-1 ring-teal-500/30 hover:shadow-md hover:-translate-y-0.5'
+                          : 'cursor-pointer border-[var(--paper-border)] hover:shadow-md hover:-translate-y-0.5'
+                      }`}
                     >
                       {/* Custom Puzzle Edit & Delete Controls (Hidden in Gift Mode) */}
                       {isCustom && !saveState.giftMode && (
@@ -426,20 +458,37 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
 
                       {/* Polaroid Square Frame */}
                       <div className="w-full aspect-square rounded-lg sm:rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] flex flex-col items-center justify-center overflow-hidden relative p-1.5 sm:p-2">
-                        {solved && reveal ? (
+                        {isTutorialLevel && (
+                          <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-bold shadow-sm">
+                            <GraduationCap className="w-3 h-3" />
+                            Tutorial
+                          </span>
+                        )}
+                        {solved && reveal && !isLockedByTutorial ? (
                           <PixelArtRevealView
                             level={lvl}
                             reveal={reveal}
                             sizePx={164}
                             fluid={true}
                           />
+                        ) : isLockedByTutorial ? (
+                          <div className="flex flex-col items-center text-center px-2 space-y-1.5">
+                            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
+                              <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--ink-muted)]" />
+                            </div>
+                            <span className="text-[11px] sm:text-xs font-semibold text-[var(--ink-muted)] leading-tight">
+                              Play #1 Tutorial First
+                            </span>
+                          </div>
                         ) : (
                           <div className="flex flex-col items-center text-center px-1.5 sm:px-3 space-y-1.5 sm:space-y-2">
                             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[var(--paper-surface)] border border-[var(--paper-border)] flex items-center justify-center">
-                              {inProg ? (
+                              {isTutorialLevel ? (
+                                <GraduationCap className="w-4 h-4 text-[var(--accent-primary)]" />
+                              ) : inProg ? (
                                 <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--accent-primary)]" />
                               ) : (
-                                <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--ink-muted)]" />
+                                <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--ink-muted)]" />
                               )}
                             </div>
                             <span className="text-[11px] sm:text-xs font-mono font-semibold text-[var(--ink-primary)] leading-tight">

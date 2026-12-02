@@ -469,32 +469,37 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
 
         {/* Navigation Footer */}
         <div className="mt-4 w-full flex items-center gap-2">
-          <button
-            onClick={onCloseToHub}
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-[var(--paper-border)] text-xs sm:text-sm font-medium hover:bg-[var(--paper-elevated)] transition"
-          >
-            {closeLabel}
-          </button>
-          {onReplayLevel && (
+          {onNextLevel ? (
+            <>
+              <button
+                onClick={onCloseToHub}
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[var(--paper-border)] text-xs sm:text-sm font-medium hover:bg-[var(--paper-elevated)] transition"
+              >
+                {closeLabel}
+              </button>
+              {onReplayLevel && !isUnverifiedCommunity && stars < 3 && (
+                <button
+                  onClick={onReplayLevel}
+                  className="inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs sm:text-sm font-semibold hover:bg-amber-500/20 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Retry for 3★
+                </button>
+              )}
+              <button
+                onClick={onNextLevel}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs sm:text-sm font-semibold hover:opacity-90 transition"
+              >
+                Next Puzzle
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
             <button
-              onClick={onReplayLevel}
-              className={`inline-flex items-center justify-center gap-1 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${
-                !isUnverifiedCommunity && stars < 3
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
-                  : 'border-[var(--paper-border)] hover:bg-[var(--paper-elevated)]'
-              }`}
+              onClick={onCloseToHub}
+              className="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs sm:text-sm font-semibold hover:opacity-90 transition"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              {!isUnverifiedCommunity && stars < 3 ? 'Retry for 3★' : 'Replay'}
-            </button>
-          )}
-          {onNextLevel && (
-            <button
-              onClick={onNextLevel}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs sm:text-sm font-semibold hover:opacity-90 transition"
-            >
-              Next Level
-              <ArrowRight className="w-4 h-4" />
+              {closeLabel}
             </button>
           )}
         </div>

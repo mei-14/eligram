@@ -179,9 +179,10 @@ function runTier3CrossCuts(
     }
   }
 
-  // 3. Cage ∩ Line intersection cardinality bounds
-  if (level.cages.length > 0) {
-    for (const cage of level.cages) {
+  // 3. Cage ∩ Line intersection cardinality bounds (only on square/torus boards where cages are rendered)
+  const visibleCages = level.topology.kind === 'square' ? level.cages : [];
+  if (visibleCages.length > 0) {
+    for (const cage of visibleCages) {
       if (cage.operator === 'even' || cage.operator === 'odd') continue;
       const [cLo, cHi] = getCageBounds(cage);
       const cageSet = new Set(cage.cells);
@@ -979,7 +980,8 @@ export function solvePuzzle(
         progressed = true;
       }
     }
-    for (const cage of level.cages) {
+    const tier2Cages = level.topology.kind === 'square' ? level.cages : [];
+    for (const cage of tier2Cages) {
       const res = propagateSingleCage(board, cage);
       if (res.contradiction) {
         return makeResult(false, true, `the ${cage.value ?? cage.operator}-cage`);

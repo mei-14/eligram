@@ -18,6 +18,7 @@ import {
 import { soundFX } from './utils/sound';
 import {
   ensureAccurateSolvedStars,
+  findNextUnsolvedLevel,
   repairTimerLeakProgress,
 } from './utils/mastery';
 import { ScrapbookHub } from './components/hub/ScrapbookHub';
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
   const [saveState, setSaveState] = useState<EligramSaveState>(DEFAULT_SAVE_STATE);
   const [loaded, setLoaded] = useState(false);
   const [screen, setScreen] = useState<ActiveScreen>({ view: 'hub' });
+  const [selectedChapterId, setSelectedChapterId] = useState<string>('all');
   const [showSaveSync, setShowSaveSync] = useState(false);
 
   const latestSaveRef = useRef<EligramSaveState>(saveState);
@@ -584,7 +586,12 @@ export const App: React.FC = () => {
       setScreen({ view: 'hub' });
       return null;
     }
-    const nextLevel = idx + 1 < allLevels.length ? allLevels[idx + 1] : undefined;
+    const nextLevel = findNextUnsolvedLevel(
+      activeLevel,
+      allLevels,
+      saveState.progressByLevel,
+      selectedChapterId
+    );
 
     return (
       <Suspense fallback={<ScreenFallback />}>
@@ -615,6 +622,8 @@ export const App: React.FC = () => {
         allLevels={allLevels}
         customLevelIds={customLevelIds}
         saveState={saveState}
+        selectedChapterId={selectedChapterId}
+        onSelectChapterId={setSelectedChapterId}
         onSelectLevel={(lvl) => setScreen({ view: 'play', levelId: lvl.id })}
         onOpenStudio={() => setScreen({ view: 'studio' })}
         onOpenCommunity={() => setScreen({ view: 'community' })}

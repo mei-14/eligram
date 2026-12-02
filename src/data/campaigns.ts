@@ -420,35 +420,43 @@ const ch1_6_sailboat = (() => {
   });
 })();
 
-const ch1_7_calico = (() => {
+const ch1_7_bookshelf = (() => {
   const { bits, colorGrid } = parseAsciiArt(
     [
-      '..oo....bb..',
-      '.oooo..bbbb.',
-      '.oooooooooo.',
-      '.oeeooooeeo.',
-      '.ooooonnooo.',
-      '..oooooooo..',
-      '...oooooott.',
-      '..ooooooo.tt',
-      '.ooooooooo.t',
-      '.ooooooooo..',
-      '..bbbbbbbb..',
-      '...bbbbbb...',
+      '...pppppp...',
+      '..gggggggg..',
+      '.bb.rrrr.yy.',
+      '.bb.rrrr.yy.',
+      '.bbbbbbbbbb.',
+      'wwwwwwwwwwww',
+      '.rr.gggg.bb.',
+      '.rr.gggg.bb.',
+      '.rrrrggggbb.',
+      'wwwwwwwwwwww',
+      '.ww......ww.',
+      'www......www',
     ],
-    { '.': 0, o: 1, b: 2, e: 3, n: 4, t: 5 }
+    { '.': 0, p: 1, g: 2, b: 3, r: 4, y: 5, w: 6 }
   );
   return buildVerifiedLevel({
-    id: 'ch1_calico',
+    id: 'ch1_bookshelf',
     chapterId: 'ch1_classics',
     modeTag: 'standard',
     topology: { kind: 'square', width: 12, height: 12 },
     bits,
     reveal: {
-      title: 'Sleepy Calico',
-      collection: 'Cozy Classics #7',
-      subtitle: 'Curled up in an afternoon sunbeam',
-      palette: ['#FFFBEB', '#F59E0B', '#44403C', '#1C1917', '#FB7185', '#D97706'],
+      title: 'Study Bookshelf',
+      collection: 'Cozy Classics',
+      subtitle: 'Stacked hardcovers beneath a potted ivy planter',
+      palette: [
+        '#FAF8F5',
+        '#C2410C',
+        '#16A34A',
+        '#0284C7',
+        '#E11D48',
+        '#F59E0B',
+        '#78350F',
+      ],
       colorGrid,
     },
   });
@@ -598,36 +606,36 @@ const ch1_10_ramen = (() => {
   });
 })();
 
-const ch1_11_gramophone = (() => {
+const ch1_11_windmill = (() => {
   const { bits, colorGrid } = parseAsciiArt(
     [
-      '....ggggg....',
-      '..ggg...ggg..',
-      '.gg..ggg..gg.',
-      '.gg.gg.gg.gg.',
-      '..ggg...ggg..',
-      '....gggg..aa.',
-      '.........aa..',
-      '..rrrrrrrrr..',
-      '.ww..www..ww.',
-      '.wwbbbbbbbww.',
-      '.wwb..g..bww.',
-      '.wwwwwwwwwww.',
-      '..ww.....ww..',
+      '.bb.......bb.',
+      'bbb.......bbb',
+      '.bbb.....bbb.',
+      '..bbb...bbb..',
+      '....bb.bb....',
+      '....rrrrr....',
+      '...rr.w.rr...',
+      '...r.www.r...',
+      '..rrr.w.rrr..',
+      '..rrrddrrrr..',
+      '.rrrrddrrrrr.',
+      '.rrr.dd..rrr.',
+      'ggggg...ggggg',
     ],
-    { '.': 0, g: 1, a: 2, r: 3, w: 4, b: 5 }
+    { '.': 0, b: 1, r: 2, w: 3, d: 4, g: 5 }
   );
   return buildVerifiedLevel({
-    id: 'ch1_gramophone',
+    id: 'ch1_windmill',
     chapterId: 'ch1_classics',
     modeTag: 'standard',
     topology: { kind: 'square', width: 13, height: 13 },
     bits,
     reveal: {
-      title: 'Brass Gramophone',
+      title: 'Meadow Windmill',
       collection: 'Cozy Classics',
-      subtitle: 'Spinning vinyl record beneath a fluted brass horn',
-      palette: ['#FEFCE8', '#F59E0B', '#94A3B8', '#1E293B', '#78350F', '#451A03'],
+      subtitle: 'Timber sails turning over sunlit pasture hills',
+      palette: ['#F0F9FF', '#D97706', '#DC2626', '#F8FAFC', '#78350F', '#16A34A'],
       colorGrid,
     },
   });
@@ -2521,14 +2529,14 @@ const ch6_4_twin_koi = (() => {
     H = 8;
   const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
     [
-      '.kk.....',
+      'kkk.....',
       'kkkk....',
       '.kkk.g.g',
       '..kk.gg.',
-      '..k.kggg',
+      '..k..ggg',
       '....gggg',
-      '.....gg.',
-      '........',
+      '.....ggg',
+      '.....g..',
     ],
     new Set(['k']),
     { '.': 0, k: 1, g: 2 }
@@ -2679,14 +2687,14 @@ const ch6_8_phoenix_frost = (() => {
     [
       'ff........',
       'ffff...ii.',
-      '.ffff.iiii',
+      '.ffffiiiii',
       '..fffiiiii',
-      '...ffiii..',
-      '..ff.iii..',
-      '.fff..iii.',
+      '...ff.iiii',
+      '..fff.iii.',
+      '.fff...iii',
       'ff.....iii',
       'f.......ii',
-      '.........i',
+      '........ii',
     ],
     new Set(['f']),
     { '.': 0, f: 1, i: 2 }
@@ -2829,7 +2837,7 @@ const ch6_12_celestial_dragons = (() => {
   const { combinedBits, mergedColorGrid } = parseUnifiedDualScene(
     [
       '.aaa....gg.',
-      'aaaaa..gggg',
+      'aaaaa.ggggg',
       'aa..a....gg',
       '.aa.....gg.',
       '..aa.g.gg..',
@@ -2868,9 +2876,9 @@ export const BUILTIN_CAMPAIGN_LEVELS: EligramLevel[] = [
   ch1_4_toadstool,
   ch1_6_sailboat,
   ch1_5_monstera,
-  ch1_7_calico,
+  ch1_7_bookshelf,
   ch1_10_ramen,
-  ch1_11_gramophone,
+  ch1_11_windmill,
   ch1_12_pagoda,
   ch1_8_campfire,
   ch1_9_observatory,
@@ -2932,17 +2940,17 @@ export const BUILTIN_CAMPAIGN_LEVELS: EligramLevel[] = [
   ch5_12_kraken,
   ch5_8_torus_atoll,
 
-  // Chapter 6 — Dual Grids (12: 3 Gentle, 3 Clever, 2 Tricky, 2 Expert, 2 Grandmaster)
+  // Chapter 6 — Dual Grids (12: 3 Gentle, 4 Clever, 2 Tricky, 1 Expert, 2 Grandmaster)
   ch6_1_tea,
   ch6_2_sun_moon,
   ch6_3_key_lock,
   ch6_5_butterflies,
   ch6_9_sailboat_gull,
-  ch6_6_crowns,
   ch6_4_twin_koi,
+  ch6_6_crowns,
   ch6_7_alpine,
-  ch6_10_shrine_torii,
   ch6_8_phoenix_frost,
+  ch6_10_shrine_torii,
   ch6_11_bridge_moon,
   ch6_12_celestial_dragons,
 ].map((lvl, idx) => ({ ...lvl, order: idx + 1 }));

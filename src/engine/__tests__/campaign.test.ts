@@ -9,6 +9,7 @@ import {
 import { propagateLineExact } from '../linePropagator';
 import {
   ensureAccurateSolvedStars,
+  findNextUnsolvedLevel,
   repairTimerLeakProgress,
   resolveBestRecord,
 } from '../../utils/mastery';
@@ -17,6 +18,11 @@ import {
   buildCloudSavePayload,
   mergeSaveStates,
 } from '../../storage/saveStore';
+import {
+  INTERACTIVE_TUTORIALS,
+  getChapterTutorialKey,
+  isChapterUnlocked,
+} from '../../components/tutorial/interactiveTutorials';
 
 describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('verifies every built-in campaign level across all 6 modes solves 100% with ZERO guessing and balanced chapter difficulty', () => {
@@ -63,6 +69,24 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
         level.difficulty,
         `Level ${level.id} precomputed difficulty must match solver`
       ).toEqual(report.humanDifficulty);
+
+      // Chapter 1 must contain ZERO '0' rows or columns!
+      if (level.chapterId === 'ch1_classics') {
+        for (const line of level.lines) {
+          expect(
+            line.tokens?.length ?? 0,
+            `Chapter 1 level ${level.id} line ${line.id} must not be a 0 clue`
+          ).toBeGreaterThan(0);
+        }
+      }
+
+      // Dual and Hex boards do not render cages, so they must have 0 cages!
+      if (level.topology.kind === 'dual' || level.topology.kind === 'hex') {
+        expect(
+          level.cages.length,
+          `Level ${level.id} (${level.topology.kind}) must have 0 cages`
+        ).toBe(0);
+      }
 
       // Verify all Torus puzzles wrap on BOTH X and Y axes and actively wrap across both seams!
       if (level.modeTag === 'torus') {
@@ -345,5 +369,157 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       BUILTIN_CAMPAIGN_LEVELS
     );
     expect(repairedStars.ch1_sailboat.bestStars).toBe(3);
+  });
+
+  it('skips already-solved puzzles on Next Puzzle and returns undefined when none remain', () => {
+    const ch1 = BUILTIN_CAMPAIGN_LEVELS.filter(
+      (l) => l.chapterId === 'ch1_classics'
+    );
+    const ch2 = BUILTIN_CAMPAIGN_LEVELS.filter(
+      (l) => l.chapterId === 'ch2_hex'
+    );
+    const solvedEntry = {
+      status: 'solved' as const,
+      cells: [],
+      whatIfStack: [],
+      manualClueStrikes: [],
+      elapsedSeconds: 30,
+      bestSeconds: 30,
+      bestStars: 3 as const,
+    };
+
+    // Puzzle 3 solved earlier; player finishes Puzzle 2 -> jumps straight to Puzzle 4 (skipping Puzzle 3)
+    const afterSolving2 = findNextUnsolvedLevel(
+      ch1[1],
+      BUILTIN_CAMPAIGN_LEVELS,
+      {
+        [ch1[1].id]: solvedEntry,
+        [ch1[2].id]: solvedEntry,
+      },
+      'all'
+    );
+    expect(afterSolving2?.id).toBe(ch1[3].id);
+
+    // Puzzles 2..12 solved in Ch1 while Puzzle 1 is still unsolved -> wraps to Puzzle 1
+    const ch1ExceptFirst = Object.fromEntries(
+      ch1.slice(1).map((l) => [l.id, solvedEntry])
+    );
+    expect(
+      findNextUnsolvedLevel(
+        ch1[11],
+        BUILTIN_CAMPAIGN_LEVELS,
+        ch1ExceptFirst,
+        'ch1_classics'
+      )?.id
+    ).toBe(ch1[0].id);
+
+    // All 12 puzzles in Ch1 solved:
+    // - Inside Ch1 filter: returns undefined (no Next Puzzle button)
+    // - In 'all' overview: advances to Ch2 #1
+    const allCh1Solved = Object.fromEntries(
+      ch1.map((l) => [l.id, solvedEntry])
+    );
+    expect(
+      findNextUnsolvedLevel(
+        ch1[0],
+        BUILTIN_CAMPAIGN_LEVELS,
+        allCh1Solved,
+        'ch1_classics'
+      )
+    ).toBeUndefined();
+    expect(
+      findNextUnsolvedLevel(
+        ch1[0],
+        BUILTIN_CAMPAIGN_LEVELS,
+        allCh1Solved,
+        'all'
+      )?.id
+    ).toBe(ch2[0].id);
+
+    // All 72 campaign puzzles solved -> returns undefined everywhere
+    const allSolved = Object.fromEntries(
+      BUILTIN_CAMPAIGN_LEVELS.map((l) => [l.id, solvedEntry])
+    );
+    expect(
+      findNextUnsolvedLevel(ch1[5], BUILTIN_CAMPAIGN_LEVELS, allSolved, 'all')
+    ).toBeUndefined();
+  });
+
+  it('verifies every chapter #1 puzzle has a valid hands-on step-by-step tutorial and gates #2..#12', () => {
+    const chapterIds = [
+      'ch1_classics',
+      'ch2_hex',
+      'ch3_torus',
+      'ch4_fog_cages',
+      'ch5_island',
+      'ch6_dual',
+    ];
+
+    for (const chId of chapterIds) {
+      const chLevels = BUILTIN_CAMPAIGN_LEVELS.filter(
+        (l) => l.chapterId === chId
+      );
+      const firstLevel = chLevels[0];
+      const spec = INTERACTIVE_TUTORIALS[firstLevel.id];
+      expect(
+        spec,
+        `First puzzle ${firstLevel.id} of ${chId} must have an interactive tutorial`
+      ).toBeDefined();
+      expect(spec.chapterId).toBe(chId);
+      expect(spec.steps.length).toBeGreaterThanOrEqual(4);
+
+      // Gatekeeping: locked initially, unlocked on solving #1 or skipping tutorial
+      expect(isChapterUnlocked(chId, chLevels, {}, [])).toBe(false);
+      expect(
+        isChapterUnlocked(chId, chLevels, {}, [getChapterTutorialKey(chId)])
+      ).toBe(true);
+      expect(
+        isChapterUnlocked(
+          chId,
+          chLevels,
+          {
+            [firstLevel.id]: {
+              status: 'solved',
+              cells: [],
+              whatIfStack: [],
+              manualClueStrikes: [],
+              elapsedSeconds: 20,
+            },
+          },
+          []
+        )
+      ).toBe(true);
+
+      // Verify every step's targetCells and focus IDs match the true zero-guess solution!
+      const solved = solvePuzzle(firstLevel, undefined, 5);
+      expect(solved.solved).toBe(true);
+      const lineIdSet = new Set(firstLevel.lines.map((l) => l.id));
+      const cageIdSet = new Set(firstLevel.cages.map((cg) => cg.id));
+
+      for (const step of spec.steps) {
+        for (const lid of step.focusLineIds ?? []) {
+          expect(
+            lineIdSet.has(lid),
+            `Tutorial ${firstLevel.id} step "${step.title}" references valid line ${lid}`
+          ).toBe(true);
+        }
+        for (const cid of step.focusCageIds ?? []) {
+          expect(
+            cageIdSet.has(cid),
+            `Tutorial ${firstLevel.id} step "${step.title}" references valid cage ${cid}`
+          ).toBe(true);
+        }
+        if (step.kind === 'fill' || step.kind === 'cross') {
+          const expectedVal = step.kind === 'fill' ? 1 : 2;
+          expect(step.targetCells && step.targetCells.length > 0).toBe(true);
+          for (const cellIdx of step.targetCells ?? []) {
+            expect(
+              solved.board[cellIdx],
+              `Tutorial ${firstLevel.id} step "${step.title}" cell ${cellIdx} must match true solution`
+            ).toBe(expectedVal);
+          }
+        }
+      }
+    }
   });
 });
