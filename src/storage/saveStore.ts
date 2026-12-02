@@ -295,6 +295,7 @@ export function buildCloudSavePayload(
     displayName: state.displayName,
     dailyHistory: state.dailyHistory ?? {},
     unlimitedSolvedCount: state.unlimitedSolvedCount ?? 0,
+    unlimitedBestStreak: state.unlimitedBestStreak ?? 0,
     progressByLevel: compactProgress,
     customLevels: stripCustomLevelsForCloud(state.customLevels ?? []),
   };
@@ -385,6 +386,10 @@ export function mergeSaveStates(
     unlimitedSolvedCount: Math.max(
       local.unlimitedSolvedCount ?? 0,
       remote.unlimitedSolvedCount ?? 0
+    ),
+    unlimitedBestStreak: Math.max(
+      local.unlimitedBestStreak ?? 0,
+      remote.unlimitedBestStreak ?? 0
     ),
     progressByLevel: mergedProgress,
     customLevels: Array.from(mergedCustomMap.values()),

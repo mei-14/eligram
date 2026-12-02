@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -23,6 +23,7 @@ interface HexBoardProps {
   viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  cancelDragToken?: number;
   onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
   onToggleClueStrike: (lineId: string) => void;
 }
@@ -57,6 +58,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   viewportHeight,
   hintFocusLines,
   hintPreviewCells,
+  cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
 }) => {
@@ -74,6 +76,12 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     lockedAxis: 'none' | 'r' | 'q' | 's';
     visited: Set<number>;
   } | null>(null);
+
+  useEffect(() => {
+    if (cancelDragToken) {
+      dragRef.current = null;
+    }
+  }, [cancelDragToken]);
 
   const maxBeadCount = useMemo(() => {
     let m = 2;

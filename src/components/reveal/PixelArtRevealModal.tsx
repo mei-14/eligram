@@ -49,6 +49,9 @@ interface PixelArtRevealModalProps {
   earnedStars?: 1 | 2 | 3;
   isReplayRun?: boolean;
   dailyStreak?: number;
+  unlimitedHearts?: 1 | 2 | 3;
+  unlimitedRunScore?: number;
+  unlimitedBestStreak?: number;
   closeLabel?: string;
   initialLiked?: boolean;
   isBookmarked?: boolean;
@@ -67,6 +70,9 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   earnedStars,
   isReplayRun = false,
   dailyStreak,
+  unlimitedHearts = 3,
+  unlimitedRunScore = 1,
+  unlimitedBestStreak = 1,
   closeLabel = 'Scrapbook Hub',
   initialLiked = false,
   isBookmarked = false,
@@ -219,15 +225,51 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
               </span>
             )}
           </div>
-          <span className="font-mono font-semibold text-[var(--ink-primary)] shrink-0">
-            {isUnverifiedCommunity
-              ? formatClock(elapsedSeconds)
-              : `${formatClock(elapsedSeconds)} • Goal ${formatClock(parSeconds)}`}
-          </span>
+          {unl ? (
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {[1, 2, 3].map((n) => (
+                <Heart
+                  key={n}
+                  className={`w-4 h-4 ${
+                    n <= unlimitedHearts
+                      ? 'fill-rose-500 text-rose-500'
+                      : 'text-stone-300 dark:text-zinc-700'
+                  }`}
+                />
+              ))}
+            </span>
+          ) : (
+            <span className="font-mono font-semibold text-[var(--ink-primary)] shrink-0">
+              {isUnverifiedCommunity
+                ? formatClock(elapsedSeconds)
+                : `${formatClock(elapsedSeconds)} • Goal ${formatClock(parSeconds)}`}
+            </span>
+          )}
         </div>
 
-        {/* 3-Star Mastery Rating Banner (Hidden on Unverified Community Levels) */}
-        {!isUnverifiedCommunity && (
+        {/* Unlimited Survival Run Banner vs 3-Star Mastery Rating Banner */}
+        {unl ? (
+          <div className="w-full rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] px-3 py-2.5 mb-3.5 flex items-center justify-around gap-2 text-xs">
+            <div>
+              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                Run Cleared
+              </div>
+              <div className="text-lg font-mono font-black text-[var(--ink-primary)]">
+                {unlimitedRunScore}
+              </div>
+            </div>
+            <div className="h-7 w-px bg-[var(--paper-border)]" />
+            <div>
+              <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                <Trophy className="w-3 h-3" />
+                All-Time High
+              </div>
+              <div className="text-lg font-mono font-black text-[var(--ink-primary)]">
+                {Math.max(unlimitedBestStreak, unlimitedRunScore)}
+              </div>
+            </div>
+          </div>
+        ) : !isUnverifiedCommunity ? (
           <div className="w-full rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] px-3 py-2.5 mb-3.5 flex flex-col items-center gap-1.5">
             <div className="flex items-center gap-1.5">
               {[1, 2, 3].map((n) => (
@@ -265,7 +307,7 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
               </span>
             </div>
           </div>
-        )}
+        ) : null}
 
         {/* Polaroid Picture Frame */}
         <div className="p-3.5 pb-4 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 shadow-md flex flex-col items-center w-full max-w-[276px]">

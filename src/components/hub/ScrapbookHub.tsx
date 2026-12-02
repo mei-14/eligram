@@ -474,19 +474,20 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                 )}
               </div>
 
-              {/* Right Card: Unlimited Mode (Mode + Tier + Seed Sharing) */}
+              {/* Right Card: Unlimited Mode (3-Heart Survival + Mode/Tier + Seed Sharing) */}
               <div className="rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] p-4 shadow-sm flex flex-col justify-between gap-2.5">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-500/15 text-[var(--cage-2)] text-[11px] font-bold">
                         <InfinityIcon className="w-3.5 h-3.5" />
-                        Unlimited Mode
-                      </span>
-                      <span className="text-[11px] font-mono text-[var(--ink-muted)]">
-                        {saveState.unlimitedSolvedCount ?? 0} Cleared
+                        Unlimited • 3 Hearts
                       </span>
                     </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                      <Trophy className="w-3 h-3" />
+                      All-Time High: {saveState.unlimitedBestStreak ?? 0}
+                    </span>
                   </div>
 
                   {/* Mode Selector Pills */}
@@ -568,12 +569,10 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                         }
                         disabled={generatingArena !== null}
                         className="px-3 py-2 rounded-xl border border-[var(--accent-primary)] text-[var(--accent-primary)] text-xs font-bold hover:bg-teal-500/10 disabled:opacity-50 transition"
-                        title={`Resume ${
-                          saveState.activeUnlimitedSession.level.unlimitedMeta
-                            ?.seedCode ?? 'active board'
-                        }`}
+                        title={`Resume current run (${saveState.activeUnlimitedSession.runScore} cleared, ${saveState.activeUnlimitedSession.heartsLeft} hearts left)`}
                       >
-                        Resume
+                        Resume ({saveState.activeUnlimitedSession.runScore} •{' '}
+                        {saveState.activeUnlimitedSession.heartsLeft}♥)
                       </button>
                       <button
                         type="button"
@@ -587,8 +586,8 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                         className="px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs font-bold hover:opacity-90 disabled:opacity-50 transition"
                       >
                         {generatingArena === 'unlimited'
-                          ? 'Generating...'
-                          : 'New Board'}
+                          ? 'Starting...'
+                          : 'New Run'}
                       </button>
                     </div>
                   ) : (
@@ -608,10 +607,10 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       {generatingArena === 'unlimited'
-                        ? 'Generating...'
+                        ? 'Starting...'
                         : seedInput.trim()
                         ? 'Play Seed'
-                        : 'Generate & Play'}
+                        : 'Start Run'}
                     </button>
                   )}
                 </div>

@@ -130,6 +130,7 @@ export interface EligramLevel {
   unlimitedMeta?: {
     seedCode: string;
     mode: string;
+    solutionBits: number[];
   };
   solutionHash: string;
   reveal?: PixelArtReveal;
@@ -227,9 +228,14 @@ export interface EligramSaveState {
   bookmarkedCommunityIds?: string[];
   dailyHistory?: Record<string, DailyHistoryEntry>;
   unlimitedSolvedCount?: number;
+  unlimitedBestStreak?: number;
   activeUnlimitedSession?: {
     level: EligramLevel;
     progress: LevelProgress;
+    heartsLeft: 1 | 2 | 3;
+    runScore: number;
+    mistakeCells?: number[];
+    awaitingNextBoard?: boolean;
   };
   progressByLevel: Record<string, LevelProgress>;
   customLevels: EligramLevel[];

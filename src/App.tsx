@@ -65,6 +65,9 @@ type ActiveScreen =
       levelId: string;
       communityRecord?: CommunityLevelRecord;
       generatedLevel?: EligramLevel;
+      unlimitedHearts?: 1 | 2 | 3;
+      unlimitedRunScore?: number;
+      unlimitedMistakeCells?: number[];
       replay?: boolean;
       autoOpenReveal?: boolean;
       runId?: number;
@@ -403,13 +406,53 @@ export const App: React.FC = () => {
     []
   );
 
-  const handleUnlimitedCompleted = useCallback((_levelId: string) => {
-    setSaveState((prev) => ({
-      ...prev,
-      unlimitedSolvedCount: (prev.unlimitedSolvedCount ?? 0) + 1,
-      activeUnlimitedSession: undefined,
-    }));
-  }, []);
+  const handleUnlimitedCompleted = useCallback(
+    (_levelId: string, remainingHearts: 1 | 2 | 3) => {
+      setSaveState((prev) => {
+        const curSess = prev.activeUnlimitedSession;
+        const nextRunScore = (curSess?.runScore ?? 0) + 1;
+        const nextBest = Math.max(prev.unlimitedBestStreak ?? 0, nextRunScore);
+        return {
+          ...prev,
+          unlimitedSolvedCount: (prev.unlimitedSolvedCount ?? 0) + 1,
+          unlimitedBestStreak: nextBest,
+          activeUnlimitedSession: curSess
+            ? {
+                ...curSess,
+                heartsLeft: remainingHearts,
+                runScore: nextRunScore,
+                mistakeCells: [],
+                awaitingNextBoard: true,
+              }
+            : undefined,
+        };
+      });
+    },
+    []
+  );
+
+  const handleUnlimitedMistake = useCallback(
+    (remainingHearts: 0 | 1 | 2, mistakeCells: number[]) => {
+      setSaveState((prev) => {
+        if (remainingHearts === 0) {
+          return {
+            ...prev,
+            activeUnlimitedSession: undefined,
+          };
+        }
+        if (!prev.activeUnlimitedSession) return prev;
+        return {
+          ...prev,
+          activeUnlimitedSession: {
+            ...prev.activeUnlimitedSession,
+            heartsLeft: remainingHearts,
+            mistakeCells,
+          },
+        };
+      });
+    },
+    []
+  );
 
   const handlePlayDaily = useCallback(
     async (mode: 'play' | 'view' | 'replay') => {
@@ -455,17 +498,30 @@ export const App: React.FC = () => {
       tier: UnlimitedTierChoice;
       seedCode?: string;
       resumeActive?: boolean;
+      continueRun?: boolean;
     }) => {
-      if (opts.resumeActive && latestSaveRef.current.activeUnlimitedSession) {
-        const sess = latestSaveRef.current.activeUnlimitedSession;
+      const curSess = latestSaveRef.current.activeUnlimitedSession;
+      if (opts.resumeActive && curSess && !curSess.awaitingNextBoard) {
         setScreen({
           view: 'play',
-          levelId: sess.level.id,
-          generatedLevel: sess.level,
+          levelId: curSess.level.id,
+          generatedLevel: curSess.level,
+          unlimitedHearts: curSess.heartsLeft ?? 3,
+          unlimitedRunScore: curSess.runScore ?? 0,
+          unlimitedMistakeCells: curSess.mistakeCells ?? [],
           runId: Date.now(),
         });
         return;
       }
+
+      const carrySession =
+        (opts.continueRun || (opts.resumeActive && curSess?.awaitingNextBoard)) &&
+        curSess;
+      const startHearts: 1 | 2 | 3 = carrySession
+        ? curSess.heartsLeft ?? 3
+        : 3;
+      const startRunScore = carrySession ? curSess.runScore ?? 0 : 0;
+
       setGeneratingArena('unlimited');
       try {
         const { requestGeneratedPuzzle } = await import('./engine/workerClient');
@@ -486,12 +542,19 @@ export const App: React.FC = () => {
               manualClueStrikes: [],
               elapsedSeconds: 0,
             },
+            heartsLeft: startHearts,
+            runScore: startRunScore,
+            mistakeCells: [],
+            awaitingNextBoard: false,
           },
         }));
         setScreen({
           view: 'play',
           levelId: res.level.id,
           generatedLevel: res.level,
+          unlimitedHearts: startHearts,
+          unlimitedRunScore: startRunScore,
+          unlimitedMistakeCells: [],
           runId: Date.now(),
         });
       } finally {
@@ -769,24 +832,40 @@ export const App: React.FC = () => {
             alreadyCleared={!!dailyHistEntry}
             autoOpenReveal={!!screen.autoOpenReveal}
             dailyStreak={liveDailyStreak}
+            unlimitedHearts={screen.unlimitedHearts ?? 3}
+            unlimitedRunScore={screen.unlimitedRunScore ?? 0}
+            unlimitedBestStreak={saveState.unlimitedBestStreak ?? 0}
+            unlimitedMistakeCells={screen.unlimitedMistakeCells ?? []}
             assistProfile={saveState.assistProfile}
             seenTutorials={saveState.seenTutorials ?? []}
             closeLabel="Scrapbook Hub"
             onDailyCompleted={handleDailyCompleted}
             onUnlimitedCompleted={handleUnlimitedCompleted}
+            onUnlimitedMistake={handleUnlimitedMistake}
+            onUnlimitedNewRun={() => {
+              void handleStartUnlimited({
+                mode: unlimitedMode,
+                tier: unlimitedTier,
+              });
+            }}
             onMarkTutorialSeen={handleMarkTutorialSeen}
             onChangeAssistProfile={handleChangeAssist}
             onSaveProgress={(lvlId, prog) => {
               if (isDaily) {
                 handleSaveLevelProgress(lvlId, prog);
-              } else {
-                setSaveState((prev) => ({
-                  ...prev,
-                  activeUnlimitedSession:
-                    prog.status === 'solved'
-                      ? undefined
-                      : { level: genLevel, progress: prog },
-                }));
+              } else if (prog.status !== 'solved') {
+                setSaveState((prev) =>
+                  prev.activeUnlimitedSession &&
+                  prev.activeUnlimitedSession.level.id === genLevel.id
+                    ? {
+                        ...prev,
+                        activeUnlimitedSession: {
+                          ...prev.activeUnlimitedSession,
+                          progress: prog,
+                        },
+                      }
+                    : prev
+                );
               }
             }}
             onBack={() => setScreen({ view: 'hub' })}
@@ -797,6 +876,7 @@ export const App: React.FC = () => {
                     void handleStartUnlimited({
                       mode: unlimitedMode,
                       tier: unlimitedTier,
+                      continueRun: true,
                     });
                   }
             }

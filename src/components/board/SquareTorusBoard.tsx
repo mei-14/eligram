@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -25,6 +25,7 @@ interface SquareTorusBoardProps {
   hintFocusLines: Set<string>;
   hintFocusCages: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  cancelDragToken?: number;
   onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
   onToggleClueStrike: (lineId: string) => void;
   onFillCageRemainder?: (cage: CageConstraint) => void;
@@ -211,6 +212,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   hintFocusLines,
   hintFocusCages,
   hintPreviewCells,
+  cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
   onFillCageRemainder,
@@ -238,6 +240,13 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     lockedAxis: 'none' | 'row' | 'col';
     visited: Set<number>;
   } | null>(null);
+
+  useEffect(() => {
+    if (cancelDragToken) {
+      dragRef.current = null;
+      setDragRuler(null);
+    }
+  }, [cancelDragToken]);
 
   // Canonical SVG coordinate cell size (kept crisp & proportional; zoom/fit scales the SVG viewport cleanly!)
   const maxDim = Math.max(W, H);

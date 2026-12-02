@@ -1043,6 +1043,7 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
         ? {
             seedCode,
             mode: resolvedMode,
+            solutionBits: [...bestMatch.bits],
           }
         : undefined,
     reveal,

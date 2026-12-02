@@ -265,6 +265,7 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
   it('merges PC and Phone campaign progress without losing solves, best times, bookmarks, or local photos', () => {
     const pcSave = {
       ...DEFAULT_SAVE_STATE,
+      unlimitedBestStreak: 7,
       bookmarkedCommunityIds: ['uuid-1'],
       progressByLevel: {
         ch1_strawberry: {
@@ -302,6 +303,7 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     const phoneRemotePayload = buildCloudSavePayload({
       ...DEFAULT_SAVE_STATE,
       displayName: 'mr swabe',
+      unlimitedBestStreak: 14,
       bookmarkedCommunityIds: ['uuid-2'],
       progressByLevel: {
         ch1_strawberry: {
@@ -333,6 +335,7 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
 
     const merged = mergeSaveStates(pcSave, phoneRemotePayload);
     expect(merged.displayName).toBe('mr swabe');
+    expect(merged.unlimitedBestStreak).toBe(14);
     expect(merged.bookmarkedCommunityIds).toEqual(['uuid-1', 'uuid-2']);
     expect(merged.progressByLevel.ch1_strawberry.bestSeconds).toBe(35);
     expect(merged.progressByLevel.ch1_crane.status).toBe('solved');
@@ -571,6 +574,9 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       });
       const rep = solvePuzzle(generated.level, undefined, 5);
       expect(rep.solved, `Unlimited ${m} (${generated.seedCode})`).toBe(true);
+      expect(generated.level.unlimitedMeta?.solutionBits).toEqual(
+        rep.board.map((v) => (v === 1 ? 1 : 0))
+      );
       if (m === 'hex' || m === 'dual_linked') {
         expect(generated.level.cages.length).toBe(0);
       }

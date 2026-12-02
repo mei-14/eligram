@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -20,6 +20,7 @@ interface DualGridBoardProps {
   viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  cancelDragToken?: number;
   onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
   onToggleClueStrike: (lineId: string) => void;
 }
@@ -37,6 +38,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   viewportHeight,
   hintFocusLines,
   hintPreviewCells,
+  cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
 }) => {
@@ -61,6 +63,12 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     lockedAxis: 'none' | 'row' | 'col';
     visited: Set<number>;
   } | null>(null);
+
+  useEffect(() => {
+    if (cancelDragToken) {
+      dragRef.current = null;
+    }
+  }, [cancelDragToken]);
 
   const S = Math.max(W, H) <= 8 ? 34 : 28;
 

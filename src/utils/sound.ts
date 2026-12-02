@@ -82,6 +82,40 @@ class SoundEngine {
       osc.stop(t0 + 0.45);
     });
   }
+
+  playMistake() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(195, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(115, ctx.currentTime + 0.16);
+    gain.gain.setValueAtTime(0.055, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.19);
+  }
+
+  playGameOver() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    [261.63, 220.0, 174.61].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = ctx.currentTime + i * 0.13;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.065, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
+  }
 }
 
 export const soundFX = new SoundEngine();

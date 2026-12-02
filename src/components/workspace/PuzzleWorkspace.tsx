@@ -62,6 +62,8 @@ import {
   ShieldCheck,
   Hand,
   Copy,
+  Heart,
+  Trophy,
 } from 'lucide-react';
 
 interface PuzzleWorkspaceProps {
@@ -77,6 +79,10 @@ interface PuzzleWorkspaceProps {
   isBookmarked?: boolean;
   autoOpenReveal?: boolean;
   dailyStreak?: number;
+  unlimitedHearts?: 1 | 2 | 3;
+  unlimitedRunScore?: number;
+  unlimitedBestStreak?: number;
+  unlimitedMistakeCells?: number[];
   onLikeToggled?: (liked: boolean, likesCount: number) => void;
   onToggleBookmark?: () => void;
   onVerifiedClear?: (clearSeconds: number) => void;
@@ -86,7 +92,12 @@ interface PuzzleWorkspaceProps {
     stars: 1 | 2 | 3,
     hintsUsed: number
   ) => void;
-  onUnlimitedCompleted?: (levelId: string) => void;
+  onUnlimitedCompleted?: (levelId: string, remainingHearts: 1 | 2 | 3) => void;
+  onUnlimitedMistake?: (
+    remainingHearts: 0 | 1 | 2,
+    mistakeCells: number[]
+  ) => void;
+  onUnlimitedNewRun?: () => void;
   onMarkTutorialSeen: (tutorialKey: string) => void;
   onChangeAssistProfile: (p: AssistProfile) => void;
   onSaveProgress: (levelId: string, progress: LevelProgress) => void;
@@ -144,11 +155,17 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   isBookmarked = false,
   autoOpenReveal = false,
   dailyStreak,
+  unlimitedHearts = 3,
+  unlimitedRunScore = 0,
+  unlimitedBestStreak = 0,
+  unlimitedMistakeCells = [],
   onLikeToggled,
   onToggleBookmark,
   onVerifiedClear,
   onDailyCompleted,
   onUnlimitedCompleted,
+  onUnlimitedMistake,
+  onUnlimitedNewRun,
   onMarkTutorialSeen,
   onChangeAssistProfile,
   onSaveProgress,
@@ -248,6 +265,21 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     () => autoOpenReveal && !replayMode && initialProgress?.status === 'solved'
   );
   const [copiedSeed, setCopiedSeed] = useState<boolean>(false);
+
+  const isUnlimitedMode = !!level.unlimitedMeta;
+  const [heartsLeft, setHeartsLeft] = useState<0 | 1 | 2 | 3>(unlimitedHearts);
+  const heartsLeftRef = useRef<0 | 1 | 2 | 3>(unlimitedHearts);
+  heartsLeftRef.current = heartsLeft;
+  const mistakeLockedRef = useRef<Set<number>>(
+    new Set(unlimitedMistakeCells)
+  );
+  const [cancelDragToken, setCancelDragToken] = useState<number>(0);
+  const [mistakeNotice, setMistakeNotice] = useState<string>('');
+  const [completedRunScore, setCompletedRunScore] = useState<number | null>(
+    null
+  );
+  const isUnlimitedRunOver = isUnlimitedMode && heartsLeft === 0;
+  const displayedRunScore = completedRunScore ?? unlimitedRunScore;
 
   const [activeTool, setActiveTool] = useState<1 | 2>(1);
   const [panMode, setPanMode] = useState<boolean>(false);
@@ -900,7 +932,11 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       }
 
       if (level.unlimitedMeta && !hadPriorSolveRef.current) {
-        onUnlimitedCompleted?.(level.id);
+        setCompletedRunScore(unlimitedRunScore + 1);
+        onUnlimitedCompleted?.(
+          level.id,
+          Math.max(1, heartsLeftRef.current) as 1 | 2 | 3
+        );
       }
 
       let rev = level.reveal ?? null;
@@ -964,7 +1000,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
   const handleApplyCells = useCallback(
     (rawUpdates: { cell: number; state: CellVal }[]) => {
-      if (isSolvedRef.current || rawUpdates.length === 0) return;
+      if (
+        isSolvedRef.current ||
+        rawUpdates.length === 0 ||
+        (isUnlimitedMode && heartsLeftRef.current === 0)
+      ) {
+        return;
+      }
       setHintOpen(false);
 
       let updates = rawUpdates;
@@ -1029,8 +1071,50 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         level.topology.kind === 'dual'
           ? level.topology.width * level.topology.height
           : 0;
+      const unlSolution = level.unlimitedMeta?.solutionBits;
+      let hitMistake = false;
 
       for (const { cell, state } of updates) {
+        if (isUnlimitedMode && mistakeLockedRef.current.has(cell)) {
+          continue;
+        }
+
+        // Unlimited 3-Heart Rule: shading a wrong box deducts 1 heart, reveals ×, and stops the drag!
+        if (
+          isUnlimitedMode &&
+          unlSolution &&
+          state === 1 &&
+          unlSolution[cell] === 0
+        ) {
+          next[cell] = 2;
+          nextAutoLocked.delete(cell);
+          mistakeLockedRef.current.add(cell);
+          changed = true;
+          hitMistake = true;
+
+          const newHearts = Math.max(0, heartsLeftRef.current - 1) as
+            | 0
+            | 1
+            | 2;
+          heartsLeftRef.current = newHearts;
+          setHeartsLeft(newHearts);
+          setCancelDragToken((t) => t + 1);
+          if (newHearts === 0) {
+            soundFX.playGameOver();
+            setMistakeNotice('');
+          } else {
+            soundFX.playMistake();
+            setMistakeNotice(
+              `Wrong box shaded! -1 Heart (${newHearts} remaining)`
+            );
+          }
+          onUnlimitedMistake?.(
+            newHearts,
+            Array.from(mistakeLockedRef.current)
+          );
+          break;
+        }
+
         const prevState = next[cell];
         if (prevState !== state) {
           next[cell] = state;
@@ -1106,13 +1190,23 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         }
       }
 
+      const pastSnapshots = [
+        ...h.past.slice(-120),
+        { cells: prev, autoLocked: Array.from(h.autoLocked) },
+      ];
+      // Ensure locked mistake crosses can never be undone to refund/hide a lost heart
+      if (hitMistake) {
+        for (const mIdx of mistakeLockedRef.current) {
+          for (const snap of pastSnapshots) {
+            snap.cells[mIdx] = 2;
+          }
+        }
+      }
+
       const nextHist: BoardHistory = {
         cells: next,
         autoLocked: nextAutoLocked,
-        past: [
-          ...h.past.slice(-120),
-          { cells: prev, autoLocked: Array.from(h.autoLocked) },
-        ],
+        past: pastSnapshots,
         future: [],
       };
       historyRef.current = nextHist;
@@ -1148,15 +1242,23 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         }
       }
 
-      if (autoCrossedLine || advancedTutorial) soundFX.playLineComplete();
+      if (hitMistake) {
+        // Mistake sound already played above
+      } else if (autoCrossedLine || advancedTutorial) soundFX.playLineComplete();
       else if (placedFill) soundFX.playFill();
       else if (placedCross) soundFX.playCross();
+
+      if (placedFill || placedCross) {
+        setMistakeNotice('');
+      }
 
       void checkSolutionAndComplete(next);
     },
     [
       assistProfile,
       level,
+      isUnlimitedMode,
+      onUnlimitedMistake,
       checkSolutionAndComplete,
       tutorialActive,
       tutorialSpec,
@@ -1414,6 +1516,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const hasAnyBanner =
     hasRuleBanner ||
     !!activeTutorialStep ||
+    !!mistakeNotice ||
     trialBaseCells !== null ||
     confirmingHint ||
     !!(hintOpen && curHint);
@@ -1516,37 +1619,73 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             ))}
           </div>
 
-          <div
-            className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
-            title={
-              isUnverifiedCommunity
-                ? 'Elapsed time (Unverified community puzzle — no star rating or leaderboard)'
-                : `3★ Mastery: Finish (1★) + Zero Hints (1★) + Within ${formatClock(parSeconds)} Time Goal (1★)`
-            }
-          >
-            <span className="font-mono font-semibold tabular-nums">
-              {minutes}:{seconds}
-            </span>
-            {!verificationMode && !isUnverifiedCommunity && (
-              <>
-                <span className="text-[var(--ink-muted)] font-mono text-[11px]">
-                  / {formatClock(parSeconds)}
+          {isUnlimitedMode ? (
+            <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
+                title="Current Unlimited Run Streak & All-Time High"
+              >
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Run: <strong className="font-mono">{displayedRunScore}</strong>
                 </span>
-                <span className="inline-flex items-center gap-0.5">
-                  {[1, 2, 3].map((n) => (
-                    <Star
-                      key={n}
-                      className={`w-3.5 h-3.5 ${
-                        n <= liveStars
-                          ? 'fill-amber-400 text-amber-500'
-                          : 'text-stone-300 dark:text-zinc-700'
-                      }`}
-                    />
-                  ))}
+                <span className="text-[var(--ink-muted)]">•</span>
+                <span className="inline-flex items-center gap-1 text-[var(--ink-muted)] font-medium">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                  Best:{' '}
+                  <strong className="font-mono text-[var(--ink-primary)]">
+                    {Math.max(unlimitedBestStreak, displayedRunScore)}
+                  </strong>
                 </span>
-              </>
-            )}
-          </div>
+              </div>
+              <div
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-500/10 border border-rose-500/25"
+                title={`${heartsLeft} of 3 hearts remaining (shading a wrong square deducts 1 heart)`}
+              >
+                {[1, 2, 3].map((n) => (
+                  <Heart
+                    key={n}
+                    className={`w-4 h-4 transition-transform ${
+                      n <= heartsLeft
+                        ? 'fill-rose-500 text-rose-500 scale-100'
+                        : 'text-stone-300 dark:text-zinc-700 scale-90'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div
+              className="flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] text-xs"
+              title={
+                isUnverifiedCommunity
+                  ? 'Elapsed time (Unverified community puzzle — no star rating or leaderboard)'
+                  : `3★ Mastery: Finish (1★) + Zero Hints (1★) + Within ${formatClock(parSeconds)} Time Goal (1★)`
+              }
+            >
+              <span className="font-mono font-semibold tabular-nums">
+                {minutes}:{seconds}
+              </span>
+              {!verificationMode && !isUnverifiedCommunity && (
+                <>
+                  <span className="text-[var(--ink-muted)] font-mono text-[11px]">
+                    / {formatClock(parSeconds)}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5">
+                    {[1, 2, 3].map((n) => (
+                      <Star
+                        key={n}
+                        className={`w-3.5 h-3.5 ${
+                          n <= liveStars
+                            ? 'fill-amber-400 text-amber-500'
+                            : 'text-stone-300 dark:text-zinc-700'
+                        }`}
+                      />
+                    ))}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
 
           {tutorialSpec && !verificationMode && (
             <button
@@ -1568,7 +1707,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               <ShieldCheck className="w-3.5 h-3.5" />
               0-Hint Verification
             </span>
-          ) : (
+          ) : !isUnlimitedMode ? (
             <button
               onClick={handleToggleHint}
               disabled={isSolved || isGuidedTutorialStep || !curHint}
@@ -1586,9 +1725,9 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               <Lightbulb className="w-3.5 h-3.5" />
               {hintOpen ? 'Hide Hint' : hintsUsed > 0 ? `Hint (${hintsUsed})` : 'Hint'}
             </button>
-          )}
+          ) : null}
 
-          {isSolved && activeReveal && (
+          {isSolved && activeReveal && !isUnlimitedMode && (
             <>
               <button
                 onClick={() => executeFullRestart(false)}
@@ -1699,6 +1838,12 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             </div>
           )}
 
+          {mistakeNotice && (
+            <div className="px-3.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold">
+              {mistakeNotice}
+            </div>
+          )}
+
           {trialBaseCells !== null && (
             <div className="px-3.5 py-1 rounded-full bg-teal-500/15 text-[var(--accent-primary)] text-xs font-medium">
               Trial Mode Active — temporary test marks appear in teal
@@ -1806,6 +1951,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               hintFocusLines={hintFocusLines}
               hintFocusCages={hintFocusCages}
               hintPreviewCells={hintPreviewCells}
+              cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}
               onFillCageRemainder={handleFillCageRemainder}
@@ -1827,6 +1973,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               viewportHeight={stageViewport.h}
               hintFocusLines={hintFocusLines}
               hintPreviewCells={hintPreviewCells}
+              cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}
             />
@@ -1846,6 +1993,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               viewportHeight={stageViewport.h}
               hintFocusLines={hintFocusLines}
               hintPreviewCells={hintPreviewCells}
+              cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}
             />
@@ -1905,36 +2053,37 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               )}
             </div>
 
-            {/* Clean Trial Mode Controls */}
-            {trialBaseCells === null ? (
-              <button
-                onClick={startTrialMode}
-                disabled={isSolved || isGuidedTutorialStep}
-                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
-                title="Sketch temporary teal test marks that you can clear or lock in anytime"
-              >
-                <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>Trial</span>
-                <span className="hidden sm:inline">Mode</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1 px-1.5 py-1 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs">
+            {/* Clean Trial Mode Controls (Hidden in 3-Heart Unlimited Survival) */}
+            {!isUnlimitedMode &&
+              (trialBaseCells === null ? (
                 <button
-                  onClick={lockInTrialMarks}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-700 transition"
-                  title="Convert temporary teal marks into permanent marks"
+                  onClick={startTrialMode}
+                  disabled={isSolved || isGuidedTutorialStep}
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--paper-border)] text-xs font-medium hover:bg-[var(--paper-elevated)] disabled:opacity-40 transition"
+                  title="Sketch temporary teal test marks that you can clear or lock in anytime"
                 >
-                  <Check className="w-3.5 h-3.5" /> Lock In
+                  <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>Trial</span>
+                  <span className="hidden sm:inline">Mode</span>
                 </button>
-                <button
-                  onClick={clearTrialMarks}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-[var(--ink-primary)] font-semibold hover:bg-[var(--paper-elevated)] transition"
-                  title="Erase all temporary trial marks back to your confirmed board"
-                >
-                  <X className="w-3.5 h-3.5" /> Clear
-                </button>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center gap-1 px-1.5 py-1 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs">
+                  <button
+                    onClick={lockInTrialMarks}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-600 text-white font-semibold hover:bg-teal-700 transition"
+                    title="Convert temporary teal marks into permanent marks"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Lock In
+                  </button>
+                  <button
+                    onClick={clearTrialMarks}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-[var(--ink-primary)] font-semibold hover:bg-[var(--paper-elevated)] transition"
+                    title="Erase all temporary trial marks back to your confirmed board"
+                  >
+                    <X className="w-3.5 h-3.5" /> Clear
+                  </button>
+                </div>
+              ))}
 
             {/* Torus Seam Pan Pad (when Torus active) */}
             {isTorus && (
@@ -2003,6 +2152,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               disabled={
                 history.past.length === 0 ||
                 isSolved ||
+                isUnlimitedRunOver ||
                 isGuidedTutorialStep ||
                 (trialBaseCells !== null &&
                   history.past.length <= trialBaseHistoryLenRef.current)
@@ -2015,7 +2165,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             <button
               onClick={handleRedo}
               disabled={
-                history.future.length === 0 || isSolved || isGuidedTutorialStep
+                history.future.length === 0 ||
+                isSolved ||
+                isUnlimitedRunOver ||
+                isGuidedTutorialStep
               }
               className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] active:scale-95 disabled:opacity-35 transition-transform"
               title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
@@ -2060,38 +2213,100 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            {confirmingReset ? (
-              <div className="flex items-center gap-1">
+            {!isUnlimitedMode &&
+              (confirmingReset ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => executeFullRestart(false)}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    onClick={() => setConfirmingReset(false)}
+                    className="p-2 rounded-xl border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
+                    title="Cancel"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
                 <button
-                  onClick={() => executeFullRestart(false)}
-                  className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition"
+                  onClick={handleResetClick}
+                  className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition"
+                  title={
+                    isSolved
+                      ? 'Replay Puzzle from 0:00'
+                      : 'Reset Grid & Timer (0:00)'
+                  }
                 >
-                  Confirm
+                  <RotateCcw className="w-4 h-4" />
                 </button>
-                <button
-                  onClick={() => setConfirmingReset(false)}
-                  className="p-2 rounded-xl border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--paper-elevated)] transition"
-                  title="Cancel"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={handleResetClick}
-                className="p-2 rounded-xl border border-[var(--paper-border)] hover:bg-[var(--paper-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition"
-                title={
-                  isSolved
-                    ? 'Replay Puzzle from 0:00'
-                    : 'Reset Grid & Timer (0:00)'
-                }
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-            )}
+              ))}
           </div>
         </div>
       </footer>
+
+      {isUnlimitedRunOver && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+          <div className="animate-polaroid max-w-sm w-full rounded-2xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-2xl p-6 flex flex-col items-center text-center space-y-4">
+            <div className="flex items-center gap-2">
+              {[1, 2, 3].map((n) => (
+                <Heart
+                  key={n}
+                  className="w-7 h-7 text-stone-300 dark:text-zinc-700"
+                />
+              ))}
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold text-[var(--ink-primary)]">
+                Run Over
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                All 3 hearts were lost on this board.
+              </p>
+            </div>
+
+            <div className="w-full grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] p-3">
+                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                  Cleared This Run
+                </div>
+                <div className="text-2xl font-mono font-black text-[var(--ink-primary)] mt-0.5">
+                  {unlimitedRunScore}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[var(--paper-elevated)] border border-[var(--paper-border)] p-3">
+                <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                  <Trophy className="w-3 h-3" />
+                  All-Time High
+                </div>
+                <div className="text-2xl font-mono font-black text-[var(--ink-primary)] mt-0.5">
+                  {Math.max(unlimitedBestStreak, unlimitedRunScore)}
+                </div>
+              </div>
+            </div>
+
+            <div className="w-full flex items-center gap-2 pt-1">
+              <button
+                onClick={onBack}
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[var(--paper-border)] text-xs sm:text-sm font-semibold hover:bg-[var(--paper-elevated)] transition"
+              >
+                {closeLabel ?? 'Scrapbook Hub'}
+              </button>
+              {onUnlimitedNewRun && (
+                <button
+                  onClick={onUnlimitedNewRun}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--paper-bg)] text-xs sm:text-sm font-bold hover:opacity-90 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  New Run
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {showRevealModal && activeReveal && (
         <PixelArtRevealModal
@@ -2102,12 +2317,20 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           earnedStars={lastEarnedStars}
           isReplayRun={isReplaySession}
           dailyStreak={dailyStreak}
+          unlimitedHearts={Math.max(1, heartsLeft) as 1 | 2 | 3}
+          unlimitedRunScore={displayedRunScore}
+          unlimitedBestStreak={Math.max(
+            unlimitedBestStreak,
+            displayedRunScore
+          )}
           closeLabel={closeLabel}
           initialLiked={initialLiked}
           isBookmarked={isBookmarked}
           onLikeToggled={onLikeToggled}
           onToggleBookmark={onToggleBookmark}
-          onReplayLevel={() => executeFullRestart(false)}
+          onReplayLevel={
+            isUnlimitedMode ? undefined : () => executeFullRestart(false)
+          }
           onCloseToHub={onBack}
           onNextLevel={onNextLevel}
         />
