@@ -54,12 +54,19 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
   const [hoverRC, setHoverRC] = useState<{ r: number; c: number } | null>(null);
 
+  const svgARef = useRef<SVGSVGElement | null>(null);
+  const svgBRef = useRef<SVGSVGElement | null>(null);
+
   const dragRef = useRef<{
     active: boolean;
+    pointerId: number;
     grid: 'A' | 'B';
+    originState: CellVal;
     targetState: CellVal;
     startR: number;
     startC: number;
+    lastR: number;
+    lastC: number;
     lockedAxis: 'none' | 'row' | 'col';
     visited: Set<number>;
   } | null>(null);
@@ -69,6 +76,36 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       dragRef.current = null;
     }
   }, [cancelDragToken]);
+
+  useEffect(() => {
+    if (panMode) return;
+    const els = [svgARef.current, svgBRef.current].filter(
+      (x): x is SVGSVGElement => x !== null
+    );
+    const onTouchStart = (ev: TouchEvent) => {
+      const target = ev.target as Element | null;
+      if (target?.closest('[data-clue-hit]')) return;
+      const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
+      if (t0?.touchType === 'stylus' && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (dragRef.current?.active && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    els.forEach((el) => {
+      el.addEventListener('touchstart', onTouchStart, { passive: false });
+      el.addEventListener('touchmove', onTouchMove, { passive: false });
+    });
+    return () => {
+      els.forEach((el) => {
+        el.removeEventListener('touchstart', onTouchStart);
+        el.removeEventListener('touchmove', onTouchMove);
+      });
+    };
+  }, [panMode]);
 
   const S = Math.max(W, H) <= 8 ? 34 : 28;
 
@@ -87,55 +124,30 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     [telemetry]
   );
 
-  const startDrag = (
-    grid: 'A' | 'B',
-    r: number,
-    c: number,
-    e: React.PointerEvent
-  ) => {
-    if (panMode) return;
-    e.preventDefault();
-    const idx = (grid === 'A' ? 0 : N) + r * W + c;
-    const cur = (cells[idx] ?? 0) as CellVal;
-    const targetState: CellVal = cur === activeTool ? 0 : activeTool;
-    dragRef.current = {
-      active: true,
-      grid,
-      targetState,
-      startR: r,
-      startC: c,
-      lockedAxis: 'none',
-      visited: new Set([idx]),
-    };
-    onApplyCells([{ cell: idx, state: targetState }]);
+  const canStrokeModifyCell = (
+    curVal: CellVal,
+    originState: CellVal,
+    targetState: CellVal
+  ): boolean => {
+    if (originState === 0) return curVal === 0;
+    if (targetState === 0) return curVal === originState;
+    return curVal === originState || curVal === 0;
   };
 
-  const moveDrag = (grid: 'A' | 'B', r: number, c: number) => {
-    if (panMode) return;
-    setHoverRC((prev) => (prev && prev.r === r && prev.c === c ? prev : { r, c }));
+  const endDrag = (e?: React.PointerEvent<SVGSVGElement>) => {
     const st = dragRef.current;
-    if (!st || !st.active || st.grid !== grid) return;
-    let er = r,
-      ec = c;
-    if (st.lockedAxis === 'none' && (r !== st.startR || c !== st.startC)) {
-      st.lockedAxis =
-        Math.abs(c - st.startC) >= Math.abs(r - st.startR) ? 'row' : 'col';
+    if (!st) return;
+    if (e && st.pointerId !== e.pointerId) return;
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
     }
-    if (st.lockedAxis === 'row') er = st.startR;
-    if (st.lockedAxis === 'col') ec = st.startC;
-
-    const idx = (grid === 'A' ? 0 : N) + er * W + ec;
-    if (!st.visited.has(idx)) {
-      st.visited.add(idx);
-      onApplyCells([{ cell: idx, state: st.targetState }]);
-    }
-  };
-
-  const endDrag = () => {
-    if (dragRef.current) {
-      dragRef.current.active = false;
-      dragRef.current = null;
-    }
+    dragRef.current = null;
   };
 
   const sharedTopGutter = useMemo(() => {
@@ -255,6 +267,146 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
         : 1;
     const renderGW = Math.max(120, Math.floor(gw * fitScale * zoom));
     const renderGH = Math.max(120, Math.floor(gh * fitScale * zoom));
+    const svgRef = grid === 'A' ? svgARef : svgBRef;
+
+    const clientToSubGridRC = (clientX: number, clientY: number) => {
+      const svgEl = svgRef.current;
+      if (!svgEl) return null;
+      const rect = svgEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const svgX = ((clientX - rect.left) / rect.width) * gw;
+      const svgY = ((clientY - rect.top) / rect.height) * gh;
+      const rawC = Math.floor((svgX - leftGutter) / S);
+      const rawR = Math.floor((svgY - topGutter) / S);
+      const inBounds = rawR >= 0 && rawR < H && rawC >= 0 && rawC < W;
+      return { rawR, rawC, inBounds };
+    };
+
+    const handleSubPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+      if (panMode) return;
+      const targetEl = e.target as Element | null;
+      if (targetEl?.closest('[data-clue-hit]')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+      const hit = clientToSubGridRC(e.clientX, e.clientY);
+      if (!hit || !hit.inBounds) return;
+
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+
+      const { rawR: r, rawC: c } = hit;
+      const idx = offset + r * W + c;
+      const originState = (cells[idx] ?? 0) as CellVal;
+      const effectiveTool: 1 | 2 =
+        e.pointerType === 'mouse' && e.button === 2
+          ? activeTool === 1
+            ? 2
+            : 1
+          : activeTool;
+      const targetState: CellVal =
+        originState === effectiveTool ? 0 : effectiveTool;
+
+      setHoverRC({ r, c });
+      dragRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        grid,
+        originState,
+        targetState,
+        startR: r,
+        startC: c,
+        lastR: r,
+        lastC: c,
+        lockedAxis: 'none',
+        visited: new Set([idx]),
+      };
+      onApplyCells([{ cell: idx, state: targetState }]);
+    };
+
+    const handleSubPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+      if (panMode) return;
+      const st = dragRef.current;
+      if (!st || !st.active) {
+        const hoverHit = clientToSubGridRC(e.clientX, e.clientY);
+        if (hoverHit && hoverHit.inBounds) {
+          setHoverRC((prev) =>
+            prev && prev.r === hoverHit.rawR && prev.c === hoverHit.rawC
+              ? prev
+              : { r: hoverHit.rawR, c: hoverHit.rawC }
+          );
+        } else {
+          setHoverRC(null);
+        }
+        return;
+      }
+
+      if (st.pointerId !== e.pointerId || st.grid !== grid) return;
+
+      const nativeEv = e.nativeEvent;
+      const coalesced =
+        typeof nativeEv.getCoalescedEvents === 'function'
+          ? nativeEv.getCoalescedEvents()
+          : [];
+      const points = coalesced.length > 0 ? coalesced : [nativeEv];
+      const updates: { cell: number; state: CellVal }[] = [];
+
+      for (const pt of points) {
+        if (!dragRef.current?.active) break;
+        const hit = clientToSubGridRC(pt.clientX, pt.clientY);
+        if (!hit) continue;
+        if (st.lockedAxis === 'none' && !hit.inBounds) continue;
+
+        const clampedR = Math.max(0, Math.min(H - 1, hit.rawR));
+        const clampedC = Math.max(0, Math.min(W - 1, hit.rawC));
+        let effR = clampedR;
+        let effC = clampedC;
+        if (!e.shiftKey) {
+          if (
+            st.lockedAxis === 'none' &&
+            (clampedR !== st.startR || clampedC !== st.startC)
+          ) {
+            st.lockedAxis =
+              Math.abs(clampedC - st.startC) >= Math.abs(clampedR - st.startR)
+                ? 'row'
+                : 'col';
+          }
+          if (st.lockedAxis === 'row') effR = st.startR;
+          if (st.lockedAxis === 'col') effC = st.startC;
+        }
+
+        setHoverRC((prev) =>
+          prev && prev.r === effR && prev.c === effC
+            ? prev
+            : { r: effR, c: effC }
+        );
+
+        const dR = effR - st.lastR;
+        const dC = effC - st.lastC;
+        const steps = Math.max(1, Math.abs(dR), Math.abs(dC));
+        for (let s = 1; s <= steps; s++) {
+          const ir = Math.round(st.lastR + (dR * s) / steps);
+          const ic = Math.round(st.lastC + (dC * s) / steps);
+          const idx = offset + ir * W + ic;
+          if (!st.visited.has(idx)) {
+            st.visited.add(idx);
+            const curVal = (cells[idx] ?? 0) as CellVal;
+            if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
+              updates.push({ cell: idx, state: st.targetState });
+            }
+          }
+        }
+        st.lastR = effR;
+        st.lastC = effC;
+      }
+
+      if (updates.length > 0) {
+        onApplyCells(updates);
+      }
+    };
 
     return (
       <div className="flex flex-col items-center">
@@ -270,10 +422,30 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
           </span>
         </div>
         <svg
+          ref={svgRef}
           width={renderGW}
           height={renderGH}
           viewBox={`0 0 ${gw} ${gh}`}
-          className="block"
+          className="block select-none"
+          style={{
+            touchAction: panMode ? 'pan-x pan-y' : 'none',
+            WebkitUserSelect: 'none',
+            userSelect: 'none',
+            WebkitTouchCallout: 'none',
+          }}
+          onContextMenu={(e) => {
+            if (!panMode) e.preventDefault();
+          }}
+          onPointerDown={handleSubPointerDown}
+          onPointerMove={handleSubPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+          onPointerLeave={() => {
+            if (!dragRef.current?.active) {
+              setHoverRC(null);
+            }
+          }}
         >
           {/* Row clues if present (each token individually clickable!) */}
           {rowLayouts.map(({ r, line, slots }) => {
@@ -319,8 +491,10 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   return (
                     <g
                       key={ti}
+                      data-clue-hit="1"
                       className="cursor-pointer"
                       onClick={(e) => {
+                        if (panMode) return;
                         e.stopPropagation();
                         onToggleClueStrike(`${line.id}:${ti}`);
                       }}
@@ -402,6 +576,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   return (
                     <g
                       key={ti}
+                      data-clue-hit="1"
                       className="cursor-pointer"
                       onClick={(e) => {
                         if (panMode) return;
@@ -463,8 +638,6 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   data-dual-r={r}
                   data-dual-c={c}
                   className="cursor-pointer"
-                  onPointerDown={(e) => startDrag(grid, r, c, e)}
-                  onPointerEnter={() => moveDrag(grid, r, c)}
                 >
                   <rect
                     x={x}
@@ -489,13 +662,14 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   />
 
                   {val === 2 && (
-                    <g>
+                    <g className="pointer-events-none">
                       <path
                         d={`M${x + S * 0.28},${y + S * 0.28} L${
                           x + S * 0.72
                         },${y + S * 0.72} M${x + S * 0.72},${
                           y + S * 0.28
                         } L${x + S * 0.28},${y + S * 0.72}`}
+                        fill="none"
                         stroke={
                           hasExclusiveRule && pVal === 1
                             ? 'var(--accent-amber)'
@@ -561,26 +735,6 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       className={`flex flex-col items-center gap-3 select-none ${
         panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
       }`}
-      onPointerMove={(e) => {
-        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
-          return;
-        const hit = document
-          .elementFromPoint(e.clientX, e.clientY)
-          ?.closest('[data-dual-grid]');
-        if (!hit) return;
-        const g = hit.getAttribute('data-dual-grid') as 'A' | 'B' | null;
-        const r = Number(hit.getAttribute('data-dual-r'));
-        const c = Number(hit.getAttribute('data-dual-c'));
-        if ((g === 'A' || g === 'B') && !Number.isNaN(r) && !Number.isNaN(c)) {
-          moveDrag(g, r, c);
-        }
-      }}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onPointerLeave={() => {
-        endDrag();
-        setHoverRC(null);
-      }}
     >
       {/* Compact Dual-Grid Rule Pill */}
       <div className="px-3 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs text-[var(--ink-muted)] font-mono">

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssistProfile,
   BoardAssistTelemetry,
@@ -51,12 +51,6 @@ interface SquareCellProps {
   hintPrev: 1 | 2 | undefined;
   isThreat: boolean;
   isViol: boolean;
-  onCellDown: (vr: number, vc: number, e: React.PointerEvent<SVGGElement>) => void;
-  onCellEnter: (
-    vr: number,
-    vc: number,
-    e: React.PointerEvent<SVGGElement>
-  ) => void;
 }
 
 const SquareCell = React.memo<SquareCellProps>(
@@ -73,15 +67,11 @@ const SquareCell = React.memo<SquareCellProps>(
     hintPrev,
     isThreat,
     isViol,
-    onCellDown,
-    onCellEnter,
   }) => (
     <g
       data-vr={vr}
       data-vc={vc}
       opacity={isGhost ? 0.34 : 1}
-      onPointerDown={(e) => onCellDown(vr, vc, e)}
-      onPointerEnter={(e) => onCellEnter(vr, vc, e)}
       className="cursor-pointer"
     >
       <rect
@@ -112,6 +102,8 @@ const SquareCell = React.memo<SquareCellProps>(
           } M${x + S * 0.72},${y + S * 0.28} L${x + S * 0.28},${
             y + S * 0.72
           }`}
+          fill="none"
+          pointerEvents="none"
           stroke={whatIfLayer ? 'var(--accent-primary)' : 'var(--ink-muted)'}
           strokeWidth={S < 24 ? 1.7 : 2.1}
           strokeLinecap="round"
@@ -124,6 +116,7 @@ const SquareCell = React.memo<SquareCellProps>(
             x + S - 1
           },${y + 8}`}
           fill="var(--accent-amber)"
+          pointerEvents="none"
         />
       )}
 
@@ -134,6 +127,7 @@ const SquareCell = React.memo<SquareCellProps>(
           r={Math.max(3, S * 0.13)}
           fill="var(--accent-amber)"
           opacity={0.82}
+          pointerEvents="none"
         />
       )}
 
@@ -158,6 +152,7 @@ const SquareCell = React.memo<SquareCellProps>(
               } M${x + S * 0.7},${y + S * 0.3} L${x + S * 0.3},${
                 y + S * 0.7
               }`}
+              fill="none"
               stroke="var(--accent-amber)"
               strokeWidth={2.2}
               strokeLinecap="round"
@@ -232,11 +227,17 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     y: number;
   } | null>(null);
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
   const dragRef = useRef<{
     active: boolean;
+    pointerId: number;
+    originState: CellVal;
     targetState: CellVal;
     startVR: number;
     startVC: number;
+    lastVR: number;
+    lastVC: number;
     lockedAxis: 'none' | 'row' | 'col';
     visited: Set<number>;
   } | null>(null);
@@ -247,6 +248,31 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       setDragRuler(null);
     }
   }, [cancelDragToken]);
+
+  // Prevent iPadOS Safari Apple Pencil Scribble & touch scroll from cancelling active strokes
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || panMode) return;
+    const onTouchStart = (ev: TouchEvent) => {
+      const target = ev.target as Element | null;
+      if (target?.closest('[data-clue-hit], [data-cage-pill]')) return;
+      const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
+      if (t0?.touchType === 'stylus' && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (dragRef.current?.active && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [panMode]);
 
   // Canonical SVG coordinate cell size (kept crisp & proportional; zoom/fit scales the SVG viewport cleanly!)
   const maxDim = Math.max(W, H);
@@ -336,112 +362,6 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     return { r, c, idx: r * W + c };
   };
 
-  const beginStroke = useCallback(
-    (vr: number, vc: number, e: React.PointerEvent<SVGGElement>) => {
-      const ctx = strokeCtxRef.current;
-      if (ctx.panMode) return;
-      e.preventDefault();
-      const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
-      const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
-      const idx = r * ctx.W + c;
-      const cur = (ctx.cells[idx] ?? 0) as CellVal;
-      const targetState: CellVal = cur === ctx.activeTool ? 0 : ctx.activeTool;
-      const visited = new Set<number>([idx]);
-      dragRef.current = {
-        active: true,
-        targetState,
-        startVR: vr,
-        startVC: vc,
-        lockedAxis: 'none',
-        visited,
-      };
-      ctx.onApplyCells([{ cell: idx, state: targetState }]);
-      setDragRuler({ count: 1, x: e.clientX, y: e.clientY });
-    },
-    []
-  );
-
-  const moveStroke = useCallback(
-    (
-      vr: number,
-      vc: number,
-      e: { clientX: number; clientY: number; shiftKey?: boolean }
-    ) => {
-      const ctx = strokeCtxRef.current;
-      if (ctx.panMode) return;
-      const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
-      const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
-      setHoverRC((prev) =>
-        prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
-      );
-
-      const st = dragRef.current;
-      if (!st || !st.active) return;
-
-      let effVR = vr;
-      let effVC = vc;
-      if (!e.shiftKey) {
-        if (st.lockedAxis === 'none' && (vr !== st.startVR || vc !== st.startVC)) {
-          st.lockedAxis =
-            Math.abs(vc - st.startVC) >= Math.abs(vr - st.startVR) ? 'row' : 'col';
-        }
-        if (st.lockedAxis === 'row') effVR = st.startVR;
-        if (st.lockedAxis === 'col') effVC = st.startVC;
-      }
-
-      const toIdx = (vrr: number, vcc: number) => {
-        const rr = (((vrr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
-        const cc = (((vcc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
-        return rr * ctx.W + cc;
-      };
-
-      const updates: { cell: number; state: CellVal }[] = [];
-      const rStep = effVR >= st.startVR ? 1 : -1;
-      const cStep = effVC >= st.startVC ? 1 : -1;
-      if (st.lockedAxis === 'row') {
-        for (let cc = st.startVC; cc !== effVC + cStep; cc += cStep) {
-          const idx = toIdx(effVR, cc);
-          if (!st.visited.has(idx)) {
-            st.visited.add(idx);
-            updates.push({ cell: idx, state: st.targetState });
-          }
-        }
-      } else if (st.lockedAxis === 'col') {
-        for (let rr = st.startVR; rr !== effVR + rStep; rr += rStep) {
-          const idx = toIdx(rr, effVC);
-          if (!st.visited.has(idx)) {
-            st.visited.add(idx);
-            updates.push({ cell: idx, state: st.targetState });
-          }
-        }
-      } else {
-        const idx = toIdx(effVR, effVC);
-        if (!st.visited.has(idx)) {
-          st.visited.add(idx);
-          updates.push({ cell: idx, state: st.targetState });
-        }
-      }
-
-      if (updates.length > 0) {
-        ctx.onApplyCells(updates);
-      }
-      setDragRuler({
-        count: st.visited.size,
-        x: e.clientX,
-        y: e.clientY,
-      });
-    },
-    []
-  );
-
-  const endStroke = () => {
-    if (dragRef.current) {
-      dragRef.current.active = false;
-      dragRef.current = null;
-      setDragRuler(null);
-    }
-  };
-
   const tokenSlotWidth = (tok: string) =>
     tok.length <= 1
       ? Math.round(S * 0.66)
@@ -496,6 +416,207 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   // so clues always occupy [0 .. leftGutter] and [0 .. topGutter] cleanly!
   const gridOriginX = leftGutter + ghostPadX * S;
   const gridOriginY = topGutter + ghostPadY * S;
+  const minVR = -ghostPadY;
+  const maxVR = H - 1 + ghostPadY;
+  const minVC = -ghostPadX;
+  const maxVC = W - 1 + ghostPadX;
+
+  const clientToGridCoord = (clientX: number, clientY: number) => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return null;
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const svgX = ((clientX - rect.left) / rect.width) * svgW;
+    const svgY = ((clientY - rect.top) / rect.height) * svgH;
+    const rawVC = Math.floor((svgX - gridOriginX) / S);
+    const rawVR = Math.floor((svgY - gridOriginY) / S);
+    const inBounds =
+      rawVR >= minVR &&
+      rawVR <= maxVR &&
+      rawVC >= minVC &&
+      rawVC <= maxVC;
+    return { rawVR, rawVC, inBounds };
+  };
+
+  const canStrokeModifyCell = (
+    curVal: CellVal,
+    originState: CellVal,
+    targetState: CellVal
+  ): boolean => {
+    if (originState === 0) return curVal === 0;
+    if (targetState === 0) return curVal === originState;
+    return curVal === originState || curVal === 0;
+  };
+
+  const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const ctx = strokeCtxRef.current;
+    if (ctx.panMode) return;
+    const targetEl = e.target as Element | null;
+    if (targetEl?.closest('[data-clue-hit], [data-cage-pill]')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+    const hit = clientToGridCoord(e.clientX, e.clientY);
+    if (!hit || !hit.inBounds) return;
+
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if synthetic pointer cannot be captured
+    }
+
+    const { rawVR: vr, rawVC: vc } = hit;
+    const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+    const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+    const idx = r * ctx.W + c;
+    const originState = (ctx.cells[idx] ?? 0) as CellVal;
+    const effectiveTool: 1 | 2 =
+      e.pointerType === 'mouse' && e.button === 2
+        ? ctx.activeTool === 1
+          ? 2
+          : 1
+        : ctx.activeTool;
+    const targetState: CellVal =
+      originState === effectiveTool ? 0 : effectiveTool;
+
+    setHoverRC({ vr, vc, r, c });
+    dragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      originState,
+      targetState,
+      startVR: vr,
+      startVC: vc,
+      lastVR: vr,
+      lastVC: vc,
+      lockedAxis: 'none',
+      visited: new Set([idx]),
+    };
+    ctx.onApplyCells([{ cell: idx, state: targetState }]);
+    setDragRuler({ count: 1, x: e.clientX, y: e.clientY });
+  };
+
+  const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const ctx = strokeCtxRef.current;
+    if (ctx.panMode) return;
+
+    const st = dragRef.current;
+    if (!st || !st.active) {
+      const hoverHit = clientToGridCoord(e.clientX, e.clientY);
+      if (hoverHit && hoverHit.inBounds) {
+        const { rawVR: vr, rawVC: vc } = hoverHit;
+        const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+        const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+        setHoverRC((prev) =>
+          prev && prev.vr === vr && prev.vc === vc ? prev : { vr, vc, r, c }
+        );
+      } else {
+        setHoverRC(null);
+      }
+      return;
+    }
+
+    if (st.pointerId !== e.pointerId) return;
+
+    const toIdx = (vrr: number, vcc: number) => {
+      const rr = (((vrr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+      const cc = (((vcc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+      return rr * ctx.W + cc;
+    };
+
+    const nativeEv = e.nativeEvent;
+    const coalesced =
+      typeof nativeEv.getCoalescedEvents === 'function'
+        ? nativeEv.getCoalescedEvents()
+        : [];
+    const points = coalesced.length > 0 ? coalesced : [nativeEv];
+
+    const updates: { cell: number; state: CellVal }[] = [];
+
+    for (const pt of points) {
+      if (!dragRef.current?.active) break;
+      const hit = clientToGridCoord(pt.clientX, pt.clientY);
+      if (!hit) continue;
+
+      const clampedVR = Math.max(minVR, Math.min(maxVR, hit.rawVR));
+      const clampedVC = Math.max(minVC, Math.min(maxVC, hit.rawVC));
+
+      // Before axis lock, require pointer to be over or adjacent to the grid
+      if (st.lockedAxis === 'none' && !hit.inBounds) continue;
+
+      let effVR = clampedVR;
+      let effVC = clampedVC;
+      if (!e.shiftKey) {
+        if (
+          st.lockedAxis === 'none' &&
+          (clampedVR !== st.startVR || clampedVC !== st.startVC)
+        ) {
+          st.lockedAxis =
+            Math.abs(clampedVC - st.startVC) >= Math.abs(clampedVR - st.startVR)
+              ? 'row'
+              : 'col';
+        }
+        if (st.lockedAxis === 'row') effVR = st.startVR;
+        if (st.lockedAxis === 'col') effVC = st.startVC;
+      }
+
+      const rRes = (((effVR + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+      const cRes = (((effVC + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+      setHoverRC((prev) =>
+        prev && prev.vr === effVR && prev.vc === effVC
+          ? prev
+          : { vr: effVR, vc: effVC, r: rRes, c: cRes }
+      );
+
+      // Interpolate cells between last visited coord and current effective coord
+      const dR = effVR - st.lastVR;
+      const dC = effVC - st.lastVC;
+      const steps = Math.max(1, Math.abs(dR), Math.abs(dC));
+      for (let s = 1; s <= steps; s++) {
+        const interpVR = Math.round(st.lastVR + (dR * s) / steps);
+        const interpVC = Math.round(st.lastVC + (dC * s) / steps);
+        const idx = toIdx(interpVR, interpVC);
+        if (!st.visited.has(idx)) {
+          st.visited.add(idx);
+          const curVal = (ctx.cells[idx] ?? 0) as CellVal;
+          if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
+            updates.push({ cell: idx, state: st.targetState });
+          }
+        }
+      }
+
+      st.lastVR = effVR;
+      st.lastVC = effVC;
+    }
+
+    if (updates.length > 0) {
+      ctx.onApplyCells(updates);
+    }
+    if (dragRef.current?.active) {
+      setDragRuler({
+        count: st.visited.size,
+        x: e.clientX,
+        y: e.clientY,
+      });
+    }
+  };
+
+  const endStroke = (e?: React.PointerEvent<SVGSVGElement>) => {
+    const st = dragRef.current;
+    if (!st) return;
+    if (e && st.pointerId !== e.pointerId) return;
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    dragRef.current = null;
+    setDragRuler(null);
+  };
 
   // Map canonical cell index -> primary visual (vr, vc) inside 0..H-1, 0..W-1
   const realToVisMap = useMemo(() => {
@@ -595,31 +716,32 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       className={`relative inline-block select-none ${
         panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
       }`}
-      onPointerMove={(e) => {
-        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
-          return;
-        const hit = document
-          .elementFromPoint(e.clientX, e.clientY)
-          ?.closest('[data-vr]');
-        if (!hit) return;
-        const vr = Number(hit.getAttribute('data-vr'));
-        const vc = Number(hit.getAttribute('data-vc'));
-        if (!Number.isNaN(vr) && !Number.isNaN(vc)) {
-          moveStroke(vr, vc, e);
-        }
-      }}
-      onPointerUp={endStroke}
-      onPointerCancel={endStroke}
-      onPointerLeave={() => {
-        endStroke();
-        setHoverRC(null);
-      }}
     >
       <svg
+        ref={svgRef}
         width={renderW}
         height={renderH}
         viewBox={`0 0 ${svgW} ${svgH}`}
-        className="block"
+        className="block select-none"
+        style={{
+          touchAction: panMode ? 'pan-x pan-y' : 'none',
+          WebkitUserSelect: 'none',
+          userSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+        onContextMenu={(e) => {
+          if (!panMode) e.preventDefault();
+        }}
+        onPointerDown={handleSvgPointerDown}
+        onPointerMove={handleSvgPointerMove}
+        onPointerUp={endStroke}
+        onPointerCancel={endStroke}
+        onLostPointerCapture={endStroke}
+        onPointerLeave={() => {
+          if (!dragRef.current?.active) {
+            setHoverRC(null);
+          }
+        }}
       >
         {/* Row Clues (each token individually clickable to cross out!) */}
         {rowClueLayouts.map(({ vr, r, line, cyclic, prefixX, slots }) => {
@@ -699,6 +821,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                 return (
                   <g
                     key={ti}
+                    data-clue-hit="1"
                     className="cursor-pointer"
                     onClick={(e) => {
                       if (panMode) return;
@@ -825,6 +948,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                 return (
                   <g
                     key={ti}
+                    data-clue-hit="1"
                     className="cursor-pointer"
                     onClick={(e) => {
                       if (panMode) return;
@@ -902,8 +1026,6 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                 hintPrev={hintPrev}
                 isThreat={isThreat}
                 isViol={isViol}
-                onCellDown={beginStroke}
-                onCellEnter={moveStroke}
               />
             );
           });
@@ -1001,6 +1123,9 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
 
               {/* Cage Sum Pill (clicking when satisfied crosses remaining empty cells in cage!) */}
               <g
+                data-cage-pill={
+                  isSatisfied && hasEmpty && onFillCageRemainder ? '1' : undefined
+                }
                 className={
                   isSatisfied && hasEmpty && onFillCageRemainder
                     ? 'cursor-pointer'

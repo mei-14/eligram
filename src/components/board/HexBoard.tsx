@@ -69,10 +69,15 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   const graph = useMemo(() => buildTopologyGraph(level.topology), [level.topology]);
   const [focusIdx, setFocusIdx] = useState<number>(Math.floor(graph.cellCount / 2));
 
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
   const dragRef = useRef<{
     active: boolean;
+    pointerId: number;
+    originState: CellVal;
     targetState: CellVal;
     startIdx: number;
+    lastIdx: number;
     lockedAxis: 'none' | 'r' | 'q' | 's';
     visited: Set<number>;
   } | null>(null);
@@ -82,6 +87,30 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       dragRef.current = null;
     }
   }, [cancelDragToken]);
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || panMode) return;
+    const onTouchStart = (ev: TouchEvent) => {
+      const target = ev.target as Element | null;
+      if (target?.closest('[data-clue-hit]')) return;
+      const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
+      if (t0?.touchType === 'stylus' && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (dragRef.current?.active && ev.cancelable) {
+        ev.preventDefault();
+      }
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [panMode]);
 
   const maxBeadCount = useMemo(() => {
     let m = 2;
@@ -140,52 +169,30 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   const activeNE = linesByAxisCoord.get(`hex_s:${focusCoord.s!}`);
   const activeNW = linesByAxisCoord.get(`hex_q:${focusCoord.q!}`);
 
-  const beginHexStroke = (idx: number, e: React.PointerEvent) => {
-    if (panMode) return;
-    e.preventDefault();
-    setFocusIdx(idx);
-    const cur = (cells[idx] ?? 0) as CellVal;
-    const targetState: CellVal = cur === activeTool ? 0 : activeTool;
-    dragRef.current = {
-      active: true,
-      targetState,
-      startIdx: idx,
-      lockedAxis: 'none',
-      visited: new Set([idx]),
-    };
-    onApplyCells([{ cell: idx, state: targetState }]);
+  const canStrokeModifyCell = (
+    curVal: CellVal,
+    originState: CellVal,
+    targetState: CellVal
+  ): boolean => {
+    if (originState === 0) return curVal === 0;
+    if (targetState === 0) return curVal === originState;
+    return curVal === originState || curVal === 0;
   };
 
-  const moveHexStroke = (idx: number) => {
-    if (panMode) return;
-    setFocusIdx(idx);
+  const endHexStroke = (e?: React.PointerEvent<SVGSVGElement>) => {
     const st = dragRef.current;
-    if (!st || !st.active || st.visited.has(idx)) return;
-
-    const startC = graph.coords[st.startIdx];
-    const curC = graph.coords[idx];
-    if (st.lockedAxis === 'none') {
-      if (curC.r === startC.r) st.lockedAxis = 'r';
-      else if (curC.q === startC.q) st.lockedAxis = 'q';
-      else if (curC.s === startC.s) st.lockedAxis = 's';
+    if (!st) return;
+    if (e && st.pointerId !== e.pointerId) return;
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
     }
-    if (
-      (st.lockedAxis === 'r' && curC.r !== startC.r) ||
-      (st.lockedAxis === 'q' && curC.q !== startC.q) ||
-      (st.lockedAxis === 's' && curC.s !== startC.s)
-    ) {
-      return;
-    }
-
-    st.visited.add(idx);
-    onApplyCells([{ cell: idx, state: st.targetState }]);
-  };
-
-  const endHexStroke = () => {
-    if (dragRef.current) {
-      dragRef.current.active = false;
-      dragRef.current = null;
-    }
+    dragRef.current = null;
   };
 
   // Precompute all trigonometric polygon & clue-bead coordinates once per zoom/topology!
@@ -316,6 +323,8 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       const p = toPx(c.q!, c.r);
       return {
         index: c.index,
+        cx: p.x,
+        cy: p.y,
         r: c.r,
         q: c.q!,
         s: c.s!,
@@ -340,23 +349,171 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     };
   }, [lim, linesByAxisCoord, hexR, beadStep, cx0, cy0, graph]);
 
+  const clientToSvgXY = (clientX: number, clientY: number) => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return null;
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      svgX: ((clientX - rect.left) / rect.width) * svgW,
+      svgY: ((clientY - rect.top) / rect.height) * svgH,
+    };
+  };
+
+  const findNearestHex = (
+    svgX: number,
+    svgY: number,
+    filterFn?: (c: (typeof hexCellGeoms)[number]) => boolean
+  ) => {
+    let best: (typeof hexCellGeoms)[number] | null = null;
+    let bestD2 = Number.POSITIVE_INFINITY;
+    for (const c of hexCellGeoms) {
+      if (filterFn && !filterFn(c)) continue;
+      const dx = svgX - c.cx;
+      const dy = svgY - c.cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = c;
+      }
+    }
+    return best ? { cell: best, distSq: bestD2 } : null;
+  };
+
+  const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panMode) return;
+    const targetEl = e.target as Element | null;
+    if (targetEl?.closest('[data-clue-hit]')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+    const pt = clientToSvgXY(e.clientX, e.clientY);
+    if (!pt) return;
+    const nearest = findNearestHex(pt.svgX, pt.svgY);
+    if (!nearest || nearest.distSq > (hexR * 1.05) ** 2) return;
+
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    const idx = nearest.cell.index;
+    setFocusIdx(idx);
+    const originState = (cells[idx] ?? 0) as CellVal;
+    const effectiveTool: 1 | 2 =
+      e.pointerType === 'mouse' && e.button === 2
+        ? activeTool === 1
+          ? 2
+          : 1
+        : activeTool;
+    const targetState: CellVal =
+      originState === effectiveTool ? 0 : effectiveTool;
+
+    dragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      originState,
+      targetState,
+      startIdx: idx,
+      lastIdx: idx,
+      lockedAxis: 'none',
+      visited: new Set([idx]),
+    };
+    onApplyCells([{ cell: idx, state: targetState }]);
+  };
+
+  const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panMode) return;
+    const st = dragRef.current;
+    if (!st || !st.active) {
+      const pt = clientToSvgXY(e.clientX, e.clientY);
+      if (!pt) return;
+      const nearest = findNearestHex(pt.svgX, pt.svgY);
+      if (nearest && nearest.distSq <= (hexR * 1.08) ** 2) {
+        setFocusIdx(nearest.cell.index);
+      }
+      return;
+    }
+
+    if (st.pointerId !== e.pointerId) return;
+
+    const startC = graph.coords[st.startIdx];
+    const nativeEv = e.nativeEvent;
+    const coalesced =
+      typeof nativeEv.getCoalescedEvents === 'function'
+        ? nativeEv.getCoalescedEvents()
+        : [];
+    const points = coalesced.length > 0 ? coalesced : [nativeEv];
+    const updates: { cell: number; state: CellVal }[] = [];
+
+    for (const evPt of points) {
+      if (!dragRef.current?.active) break;
+      const pt = clientToSvgXY(evPt.clientX, evPt.clientY);
+      if (!pt) continue;
+
+      if (st.lockedAxis === 'none') {
+        const hit = findNearestHex(pt.svgX, pt.svgY);
+        if (!hit || hit.distSq > (hexR * 1.15) ** 2) continue;
+        if (hit.cell.index === st.startIdx) continue;
+        if (hit.cell.r === startC.r) st.lockedAxis = 'r';
+        else if (hit.cell.q === startC.q) st.lockedAxis = 'q';
+        else if (hit.cell.s === startC.s) st.lockedAxis = 's';
+        else continue;
+      }
+
+      const axisKey =
+        st.lockedAxis === 'r'
+          ? `hex_r:${startC.r}`
+          : st.lockedAxis === 'q'
+          ? `hex_q:${startC.q!}`
+          : `hex_s:${startC.s!}`;
+      const axisLine = linesByAxisCoord.get(axisKey);
+      if (!axisLine) continue;
+
+      const lineSet = new Set(axisLine.cells);
+      const projected = findNearestHex(pt.svgX, pt.svgY, (c) =>
+        lineSet.has(c.index)
+      );
+      if (!projected) continue;
+
+      const targetIdx = projected.cell.index;
+      setFocusIdx(targetIdx);
+
+      const posA = axisLine.cells.indexOf(st.lastIdx);
+      const posB = axisLine.cells.indexOf(targetIdx);
+      if (posA >= 0 && posB >= 0) {
+        const step = posB >= posA ? 1 : -1;
+        for (let p = posA; p !== posB + step; p += step) {
+          const cellIdx = axisLine.cells[p];
+          if (!st.visited.has(cellIdx)) {
+            st.visited.add(cellIdx);
+            const curVal = (cells[cellIdx] ?? 0) as CellVal;
+            if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
+              updates.push({ cell: cellIdx, state: st.targetState });
+            }
+          }
+        }
+      } else if (!st.visited.has(targetIdx)) {
+        st.visited.add(targetIdx);
+        const curVal = (cells[targetIdx] ?? 0) as CellVal;
+        if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
+          updates.push({ cell: targetIdx, state: st.targetState });
+        }
+      }
+      st.lastIdx = targetIdx;
+    }
+
+    if (updates.length > 0) {
+      onApplyCells(updates);
+    }
+  };
+
   return (
     <div
       className={`flex flex-col items-center gap-2 select-none ${
         panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
       }`}
-      onPointerMove={(e) => {
-        if (panMode || e.pointerType === 'mouse' || !dragRef.current?.active)
-          return;
-        const hit = document
-          .elementFromPoint(e.clientX, e.clientY)
-          ?.closest('[data-hex-idx]');
-        if (!hit) return;
-        const idx = Number(hit.getAttribute('data-hex-idx'));
-        if (!Number.isNaN(idx)) moveHexStroke(idx);
-      }}
-      onPointerUp={endHexStroke}
-      onPointerCancel={endHexStroke}
     >
       {/* Zero-Head-Tilt Horizontal 3-Axis Clue Inspector Bar */}
       <div className="flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs font-mono">
@@ -372,10 +529,25 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       </div>
 
       <svg
+        ref={svgRef}
         width={renderW}
         height={renderH}
         viewBox={`0 0 ${svgW} ${svgH}`}
-        className="block"
+        className="block select-none"
+        style={{
+          touchAction: panMode ? 'pan-x pan-y' : 'none',
+          WebkitUserSelect: 'none',
+          userSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+        onContextMenu={(e) => {
+          if (!panMode) e.preventDefault();
+        }}
+        onPointerDown={handleSvgPointerDown}
+        onPointerMove={handleSvgPointerMove}
+        onPointerUp={endHexStroke}
+        onPointerCancel={endHexStroke}
+        onLostPointerCapture={endHexStroke}
       >
         {/* 1. Axis H Clues (Left 2 Perimeter Sides, exact colinear vector (-1, 0)) */}
         {hClueLayouts.map(({ line, r, tickX1, tickX2, cy, beads }) => {
@@ -412,6 +584,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                 return (
                   <g
                     key={k}
+                    data-clue-hit="1"
                     className="cursor-pointer"
                     opacity={isStruck && !lineAutoSat ? 0.38 : 1}
                     onClick={(e) => {
@@ -481,6 +654,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                 return (
                   <g
                     key={k}
+                    data-clue-hit="1"
                     className="cursor-pointer"
                     opacity={isStruck && !lineAutoSat ? 0.38 : 1}
                     onClick={(e) => {
@@ -550,6 +724,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                 return (
                   <g
                     key={k}
+                    data-clue-hit="1"
                     className="cursor-pointer"
                     opacity={isStruck && !lineAutoSat ? 0.38 : 1}
                     onClick={(e) => {
@@ -605,8 +780,6 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
               key={c.index}
               data-hex-idx={c.index}
               className="cursor-pointer"
-              onPointerDown={(e) => beginHexStroke(c.index, e)}
-              onPointerEnter={() => moveHexStroke(c.index)}
             >
               <polygon
                 points={c.outerPts}
@@ -629,11 +802,14 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                   points={c.beamPts}
                   fill={beamColor}
                   fillOpacity={0.16}
+                  pointerEvents="none"
                 />
               )}
               {val === 2 && (
                 <path
                   d={c.crossPath}
+                  fill="none"
+                  pointerEvents="none"
                   stroke={
                     isTrial ? 'var(--accent-primary)' : 'var(--ink-muted)'
                   }
