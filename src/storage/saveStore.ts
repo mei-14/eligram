@@ -296,6 +296,8 @@ export function buildCloudSavePayload(
     dailyHistory: state.dailyHistory ?? {},
     unlimitedSolvedCount: state.unlimitedSolvedCount ?? 0,
     unlimitedBestStreak: state.unlimitedBestStreak ?? 0,
+    recentUnlimitedHashes: (state.recentUnlimitedHashes ?? []).slice(-80),
+    recentUnlimitedSubjects: (state.recentUnlimitedSubjects ?? []).slice(-45),
     unlimitedPrefs: state.unlimitedPrefs,
     progressByLevel: compactProgress,
     customLevels: stripCustomLevelsForCloud(state.customLevels ?? []),
@@ -392,6 +394,18 @@ export function mergeSaveStates(
       local.unlimitedBestStreak ?? 0,
       remote.unlimitedBestStreak ?? 0
     ),
+    recentUnlimitedHashes: Array.from(
+      new Set([
+        ...(remote.recentUnlimitedHashes ?? []),
+        ...(local.recentUnlimitedHashes ?? []),
+      ])
+    ).slice(-80),
+    recentUnlimitedSubjects: Array.from(
+      new Set([
+        ...(remote.recentUnlimitedSubjects ?? []),
+        ...(local.recentUnlimitedSubjects ?? []),
+      ])
+    ).slice(-45),
     unlimitedPrefs: local.unlimitedPrefs ?? remote.unlimitedPrefs,
     progressByLevel: mergedProgress,
     customLevels: Array.from(mergedCustomMap.values()),

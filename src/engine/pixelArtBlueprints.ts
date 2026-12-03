@@ -1981,6 +1981,60 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
       { palette: ['#FFFBEB', '#D97706', '#B45309', '#EF4444'] },
     ],
   },
+  {
+    id: 'isl5_tiara',
+    title: 'Royal Tiara',
+    category: 'object',
+    size: 5,
+    canFlipX: false,
+    rows: [
+      '1.2.1',
+      '1.2.1',
+      '11111',
+      '1...1',
+      '11111',
+    ],
+    colorways: [
+      { palette: ['#18181B', '#FACC15', '#EF4444', '#FEF08A'] },
+      { palette: ['#FAF8F5', '#D97706', '#0D9488', '#FDE68A'] },
+    ],
+  },
+  {
+    id: 'isl5_saguaro',
+    title: 'Mini Cactus',
+    category: 'nature',
+    size: 5,
+    canFlipX: true,
+    rows: [
+      '..1..',
+      '1.1.1',
+      '11111',
+      '..1..',
+      '.222.',
+    ],
+    colorways: [
+      { palette: ['#FFFBEB', '#16A34A', '#C2410C', '#F43F5E'] },
+      { palette: ['#FAF8F5', '#15803D', '#92400E', '#FACC15'] },
+    ],
+  },
+  {
+    id: 'isl5_pocketkey',
+    title: 'Pocket Key',
+    category: 'object',
+    size: 5,
+    canFlipX: true,
+    rows: [
+      '.111.',
+      '.1.1.',
+      '.111.',
+      '..1..',
+      '..122',
+    ],
+    colorways: [
+      { palette: ['#1E293B', '#FACC15', '#F59E0B', '#FEF9C3'] },
+      { palette: ['#FAF8F5', '#B45309', '#D97706', '#FDE68A'] },
+    ],
+  },
 
   // --- 6x6 (Clever T2) ---
   {
@@ -2057,6 +2111,63 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
     colorways: [
       { palette: ['#FFFDF9', '#E11D48', '#16A34A', '#FDA4AF'] },
       { palette: ['#FAF5FF', '#9333EA', '#15803D', '#E9D5FF'] },
+    ],
+  },
+  {
+    id: 'isl6_lantern',
+    title: 'Paper Lantern',
+    category: 'object',
+    size: 6,
+    canFlipX: false,
+    rows: [
+      '..22..',
+      '..2...',
+      '.1111.',
+      '.1..1.',
+      '.1111.',
+      '..2.2.',
+    ],
+    colorways: [
+      { palette: ['#0F172A', '#EF4444', '#FACC15', '#FDE047'] },
+      { palette: ['#FAF8F5', '#EA580C', '#78350F', '#F59E0B'] },
+    ],
+  },
+  {
+    id: 'isl6_flamingo',
+    title: 'Coral Heron',
+    category: 'character',
+    size: 6,
+    canFlipX: true,
+    rows: [
+      '2111..',
+      '...1..',
+      '.11111',
+      '.1...1',
+      '.11111',
+      '...2..',
+    ],
+    colorways: [
+      { palette: ['#ECFEFF', '#F43F5E', '#1E293B', '#FDA4AF'] },
+      { palette: ['#0C4A6E', '#FB7185', '#FACC15', '#FFE4E6'] },
+    ],
+  },
+  {
+    id: 'isl6_chalice',
+    title: 'Golden Chalice',
+    category: 'object',
+    size: 6,
+    canFlipX: false,
+    rows: [
+      '11111.',
+      '1...1.',
+      '11111.',
+      '..1...',
+      '..1...',
+      '.222..',
+    ],
+    colorways: [
+      { palette: ['#FAF8F5', '#F59E0B', '#B45309', '#FEF08A'] },
+      { palette: ['#18181B', '#FACC15', '#D97706', '#FEF9C3'] },
     ],
   },
 
@@ -2166,6 +2277,90 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
       { palette: ['#FFF1F2', '#E11D48', '#334155', '#FECDD3'] },
     ],
   },
+  {
+    id: 'isl8_seahorse',
+    title: 'Reef Seahorse',
+    category: 'character',
+    size: 8,
+    canFlipX: true,
+    rows: [
+      '..1111..',
+      '.21..1..',
+      '.....1..',
+      '..1111..',
+      '..1..2..',
+      '..1111..',
+      '.....1..',
+      '...111..',
+    ],
+    colorways: [
+      { palette: ['#ECFEFF', '#F97316', '#0D9488', '#FACC15'] },
+      { palette: ['#0C4A6E', '#F472B6', '#38BDF8', '#FEF08A'] },
+    ],
+  },
+  {
+    id: 'isl8_teapot',
+    title: 'Herbal Teapot',
+    category: 'object',
+    size: 8,
+    canFlipX: true,
+    rows: [
+      '...22...',
+      '...2....',
+      '.11111..',
+      '21...1.1',
+      '2....111',
+      '21...1..',
+      '.11111..',
+      '..2..2..',
+    ],
+    colorways: [
+      { palette: ['#FAF8F5', '#0D9488', '#D97706', '#99F6E4'] },
+      { palette: ['#FFF1F2', '#E11D48', '#9F1239', '#FECDD3'] },
+    ],
+  },
+  {
+    id: 'isl8_notes',
+    title: 'Beamed Notes',
+    category: 'object',
+    size: 8,
+    canFlipX: true,
+    rows: [
+      '..222222',
+      '..2....2',
+      '..1....1',
+      '..1....1',
+      '111..111',
+      '1.1..1.1',
+      '111..111',
+      '........',
+    ],
+    colorways: [
+      { palette: ['#FAF5FF', '#7C3AED', '#EC4899', '#DDD6FE'] },
+      { palette: ['#0F172A', '#38BDF8', '#F472B6', '#E0F2FE'] },
+    ],
+  },
+  {
+    id: 'isl8_pine',
+    title: 'Alpine Spruce',
+    category: 'nature',
+    size: 8,
+    canFlipX: false,
+    rows: [
+      '...3....',
+      '.11111..',
+      '.1...1..',
+      '1111111.',
+      '...1....',
+      '1111111.',
+      '...2....',
+      '..222...',
+    ],
+    colorways: [
+      { palette: ['#F0FDF4', '#15803D', '#78350F', '#FACC15'] },
+      { palette: ['#0F172A', '#16A34A', '#92400E', '#FDE047'] },
+    ],
+  },
 
   // --- 10x10 (Expert T4) ---
   {
@@ -2258,6 +2453,98 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
     colorways: [
       { palette: ['#FFFBEB', '#DC2626', '#991B1B', '#1E293B'] },
       { palette: ['#ECFEFF', '#EA580C', '#9A3412', '#0F172A'] },
+    ],
+  },
+  {
+    id: 'isl10_flamingo',
+    title: 'Lagoon Flamingo',
+    category: 'character',
+    size: 10,
+    canFlipX: true,
+    rows: [
+      '..2111....',
+      '..2..1....',
+      '.....1....',
+      '.....1..1.',
+      '..1111111.',
+      '..1.....1.',
+      '..1111111.',
+      '....2.2...',
+      '....2.22..',
+      '...22.....',
+    ],
+    colorways: [
+      { palette: ['#ECFEFF', '#F43F5E', '#1E293B', '#FDA4AF'] },
+      { palette: ['#0F172A', '#FB7185', '#FACC15', '#FFE4E6'] },
+    ],
+  },
+  {
+    id: 'isl10_rocket',
+    title: 'Star Cruiser',
+    category: 'object',
+    size: 10,
+    canFlipX: false,
+    rows: [
+      '....1.....',
+      '...111....',
+      '...1.1....',
+      '...131....',
+      '...1.1....',
+      '.2111112..',
+      '.2.1.1.2..',
+      '.2.111.2..',
+      '....3.....',
+      '...333....',
+    ],
+    colorways: [
+      { palette: ['#090D16', '#E2E8F0', '#EF4444', '#38BDF8'] },
+      { palette: ['#FAF8F5', '#334155', '#F97316', '#FACC15'] },
+    ],
+  },
+  {
+    id: 'isl10_lantern',
+    title: 'Shrine Lantern',
+    category: 'object',
+    size: 10,
+    canFlipX: false,
+    rows: [
+      '....2.....',
+      '..22222...',
+      '....1.....',
+      '.1111111..',
+      '.1..3..1..',
+      '.1.333.1..',
+      '.1..3..1..',
+      '.1111111..',
+      '..2.2.2...',
+      '....2.....',
+    ],
+    colorways: [
+      { palette: ['#0F172A', '#DC2626', '#F59E0B', '#FEF08A'] },
+      { palette: ['#FAF8F5', '#EA580C', '#78350F', '#FACC15'] },
+    ],
+  },
+  {
+    id: 'isl10_windmill',
+    title: 'Dutch Windmill',
+    category: 'object',
+    size: 10,
+    canFlipX: false,
+    rows: [
+      '.11....11.',
+      '.1......1.',
+      '.11122111.',
+      '....2.....',
+      '..22222...',
+      '..2...2...',
+      '.11...11..',
+      '.1.....1..',
+      '.1113111..',
+      '...3.3....',
+    ],
+    colorways: [
+      { palette: ['#F0F9FF', '#0284C7', '#B45309', '#78350F'] },
+      { palette: ['#FFFBEB', '#DC2626', '#475569', '#92400E'] },
     ],
   },
 
@@ -2362,6 +2649,81 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
       { palette: ['#FAF5FF', '#8B5CF6', '#EC4899', '#FDE047'] },
     ],
   },
+  {
+    id: 'isl12_palm',
+    title: 'Tropical Palm',
+    category: 'nature',
+    size: 12,
+    canFlipX: true,
+    rows: [
+      '..111..111..',
+      '.1..1..1..1.',
+      '.1111111111.',
+      '...1..2..1..',
+      '......2.....',
+      '.....22.....',
+      '.....2......',
+      '.....2......',
+      '....22......',
+      '....2.......',
+      '.333333333..',
+      '..3..3..3...',
+    ],
+    colorways: [
+      { palette: ['#ECFEFF', '#16A34A', '#92400E', '#FACC15'] },
+      { palette: ['#0C4A6E', '#4ADE80', '#D97706', '#FDE68A'] },
+    ],
+  },
+  {
+    id: 'isl12_owl',
+    title: 'Perched Owl',
+    category: 'character',
+    size: 12,
+    canFlipX: true,
+    rows: [
+      '..1......1..',
+      '..11111111..',
+      '..1..3...1..',
+      '..11131111..',
+      '...1....1...',
+      '.1111221111.',
+      '.1.1....1.1.',
+      '.1.112211.1.',
+      '....1..1....',
+      '.2222222222.',
+      '..2......2..',
+      '............',
+    ],
+    colorways: [
+      { palette: ['#0F172A', '#D97706', '#78350F', '#FACC15'] },
+      { palette: ['#FAF8F5', '#64748B', '#713F12', '#F59E0B'] },
+    ],
+  },
+  {
+    id: 'isl12_dino',
+    title: 'Brontosaurus',
+    category: 'character',
+    size: 12,
+    canFlipX: true,
+    rows: [
+      '........111.',
+      '........1.2.',
+      '........111.',
+      '........1...',
+      '........1...',
+      '...111111...',
+      '.111....1...',
+      '.1.111111...',
+      '...1....1...',
+      '...1....1...',
+      '.2222222222.',
+      '..2..2..2...',
+    ],
+    colorways: [
+      { palette: ['#F0FDF4', '#16A34A', '#78350F', '#0F172A'] },
+      { palette: ['#FFFBEB', '#0D9488', '#B45309', '#1E293B'] },
+    ],
+  },
 ];
 
 export const ALL_PIXEL_BLUEPRINTS: PixelBlueprint[] = [
@@ -2387,6 +2749,7 @@ export function rasterizeSquareBlueprint(
   rng: () => number,
   opts?: { addSceneAccents?: boolean; solidGentleAnchor?: boolean }
 ): {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
@@ -2404,14 +2767,8 @@ export function rasterizeSquareBlueprint(
 
   const B = bp.size;
   const slack = S - B;
-  const offR =
-    slack > 0
-      ? Math.max(0, Math.min(slack, Math.floor(slack / 2) + (slack >= 2 && rng() < 0.4 ? (rng() < 0.5 ? -1 : 1) : 0)))
-      : 0;
-  const offC =
-    slack > 0
-      ? Math.max(0, Math.min(slack, Math.floor(slack / 2) + (slack >= 2 && rng() < 0.4 ? (rng() < 0.5 ? -1 : 1) : 0)))
-      : 0;
+  const offR = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
+  const offC = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
 
   for (let r = 0; r < B && r + offR < S; r++) {
     const rowStr = bp.rows[r] || '';
@@ -2427,7 +2784,7 @@ export function rasterizeSquareBlueprint(
     }
   }
 
-  // Add natural scene framing on margin rows/cols when S > B (e.g. 12x12..15x15)
+  // Add natural scene framing on margin rows/cols when S > B (e.g. 12x12..16x16)
   if (opts?.addSceneAccents && slack >= 2) {
     // Segmented ground / wave / floor stones along bottom row
     const botR = S - 1;
@@ -2442,7 +2799,7 @@ export function rasterizeSquareBlueprint(
     // Twinkling sky stars / leaves / sparkles in top margin & outer columns
     for (let r = 0; r < offR; r++) {
       const c1 = Math.floor(rng() * S);
-      const c2 = (c1 + 4 + Math.floor(rng() * (S - 5))) % S;
+      const c2 = (c1 + 4 + Math.floor(rng() * Math.max(1, S - 5))) % S;
       for (const sc of [c1, c2]) {
         bits[r * S + sc] = 1;
         colorGrid[r * S + sc] = 3;
@@ -2460,12 +2817,33 @@ export function rasterizeSquareBlueprint(
         }
       }
     }
+  } else if (!opts?.solidGentleAnchor && slack >= 1) {
+    // Light thematic margin accents (1..3 sky stars / grass tufts) so each placement is a fresh puzzle
+    const marginCells: number[] = [];
+    for (let r = 0; r < S; r++) {
+      for (let c = 0; c < S; c++) {
+        const inMargin = r < offR || r >= offR + B || c < offC || c >= offC + B;
+        if (inMargin && bits[r * S + c] === 0) {
+          marginCells.push(r * S + c);
+        }
+      }
+    }
+    const accentCount = 1 + Math.floor(rng() * Math.min(3, Math.max(1, slack + 1)));
+    for (let k = 0; k < accentCount && marginCells.length > 0; k++) {
+      const pickIdx = Math.floor(rng() * marginCells.length);
+      const cell = marginCells[pickIdx];
+      marginCells.splice(pickIdx, 1);
+      bits[cell] = 1;
+      colorGrid[cell] = rng() < 0.65 ? 3 : 2;
+    }
   }
 
-  // Optional gentle pedestal/ground bar on Tier 1 small boards
+  // Optional gentle pedestal/ground bar on Tier 1 small boards (with optional corner notch variation)
   if (opts?.solidGentleAnchor) {
     const barR = S - 1;
+    const notchC = rng() < 0.55 ? -1 : rng() < 0.5 ? 0 : S - 1;
     for (let c = 0; c < S; c++) {
+      if (c === notchC && bits[barR * S + c] === 0) continue;
       bits[barR * S + c] = 1;
       if (colorGrid[barR * S + c] === 0) {
         colorGrid[barR * S + c] = 2;
@@ -2473,18 +2851,26 @@ export function rasterizeSquareBlueprint(
     }
   }
 
-  // Subtle 1-pixel natural accent (star/leaf/sparkle) on mirror-symmetric sprites
-  // so left-right mirror switching ambiguities resolve cleanly without lookahead stalls
-  if (!bp.canFlipX && S >= 8) {
-    const accentR = rng() < 0.5 ? 0 : 1;
-    const accentC = rng() < 0.5 ? 0 : S - 1;
-    if (bits[accentR * S + accentC] === 0) {
-      bits[accentR * S + accentC] = 1;
-      colorGrid[accentR * S + accentC] = 3;
+  // Subtle isolated corner star/sparkle variation on exact-fit boards (S === B) and symmetric sprites
+  if (!opts?.solidGentleAnchor && (slack === 0 || !bp.canFlipX) && S >= 6) {
+    const corners = [
+      { r: 0, c: 0, nbs: [1, S] },
+      { r: 0, c: S - 1, nbs: [S - 2, S + (S - 1)] },
+      { r: S - 1, c: 0, nbs: [(S - 2) * S, (S - 1) * S + 1] },
+      { r: S - 1, c: S - 1, nbs: [(S - 2) * S + (S - 1), (S - 1) * S + (S - 2)] },
+    ].filter(
+      (cn) =>
+        bits[cn.r * S + cn.c] === 0 && cn.nbs.every((nb) => bits[nb] === 0)
+    );
+    if (corners.length > 0 && (rng() < 0.8 || !bp.canFlipX)) {
+      const pickCorner = corners[Math.floor(rng() * corners.length)];
+      bits[pickCorner.r * S + pickCorner.c] = 1;
+      colorGrid[pickCorner.r * S + pickCorner.c] = 3;
     }
   }
 
   return {
+    subjectId: bp.id,
     title: fullTitle,
     palette: [...cw.palette],
     bits,
@@ -2495,11 +2881,24 @@ export function rasterizeSquareBlueprint(
 export function pickSquareBlueprintForSize(
   maxSize: number,
   minSize: number,
-  rng: () => number
+  rng: () => number,
+  avoidSubjects?: ReadonlySet<string>
 ): PixelBlueprint {
   const exactPool = ALL_PIXEL_BLUEPRINTS.filter(
     (b) => b.size >= minSize && b.size <= maxSize
   );
+  if (avoidSubjects && avoidSubjects.size > 0) {
+    const freshExact = exactPool.filter((b) => !avoidSubjects.has(b.id));
+    if (freshExact.length > 0) {
+      return freshExact[Math.floor(rng() * freshExact.length)];
+    }
+    const freshWider = ALL_PIXEL_BLUEPRINTS.filter(
+      (b) => b.size <= maxSize && !avoidSubjects.has(b.id)
+    );
+    if (freshWider.length > 0) {
+      return freshWider[Math.floor(rng() * freshWider.length)];
+    }
+  }
   if (exactPool.length > 0) {
     return exactPool[Math.floor(rng() * exactPool.length)];
   }
@@ -2517,8 +2916,10 @@ export function pickSquareBlueprintForSize(
 export function rasterizeTorusBlueprint(
   targetSize: number,
   tier: 1 | 2 | 3 | 4 | 5,
-  rng: () => number
+  rng: () => number,
+  avoidSubjects?: ReadonlySet<string>
 ): {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
@@ -2526,7 +2927,7 @@ export function rasterizeTorusBlueprint(
 } {
   const maxBp = Math.max(5, targetSize - 1);
   const minBp = targetSize >= 10 ? 8 : targetSize >= 8 ? 6 : 5;
-  const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
+  const bp = pickSquareBlueprintForSize(maxBp, minBp, rng, avoidSubjects);
   const base = rasterizeSquareBlueprint(bp, targetSize, rng, {
     addSceneAccents: tier >= 4,
   });
@@ -2535,7 +2936,10 @@ export function rasterizeTorusBlueprint(
   const { bits, colorGrid } = base;
 
   // Ensure horizontal wrap seam (left col 0 <-> right col S-1)
-  const wrapR = tier <= 2 ? S - 1 : Math.max(1, S - 1 - Math.floor(rng() * 2));
+  const wrapR =
+    tier === 1
+      ? S - 1
+      : Math.max(1, S - 1 - Math.floor(rng() * Math.min(3, S - 2)));
   bits[wrapR * S + 0] = 1;
   bits[wrapR * S + (S - 1)] = 1;
   if (colorGrid[wrapR * S + 0] === 0) colorGrid[wrapR * S + 0] = 3;
@@ -2559,7 +2963,10 @@ export function rasterizeTorusBlueprint(
       if (colorGrid[r * S + 0] === 0) colorGrid[r * S + 0] = 2;
     }
   } else if (tier === 2 || tier === 3) {
+    const skipCol =
+      tier === 3 && rng() < 0.7 ? 1 + Math.floor(rng() * (S - 2)) : -1;
     for (let c = 0; c < S; c++) {
+      if (c === skipCol && c !== wrapC && bits[(S - 1) * S + c] === 0) continue;
       bits[(S - 1) * S + c] = 1;
       if (colorGrid[(S - 1) * S + c] === 0) colorGrid[(S - 1) * S + c] = 2;
     }
@@ -2575,8 +2982,10 @@ export function rasterizeSingleIslandBlueprint(
   targetSize: number,
   neighbors: number[][],
   quads2x2: [number, number, number, number][],
-  rng: () => number
+  rng: () => number,
+  avoidSubjects?: ReadonlySet<string>
 ): {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
@@ -2587,7 +2996,20 @@ export function rasterizeSingleIslandBlueprint(
   );
   const maxAvail = Math.max(...candidates.map((b) => b.size));
   const bestPool = candidates.filter((b) => b.size >= maxAvail - 2);
-  const bp = bestPool[Math.floor(rng() * bestPool.length)] || SINGLE_ISLAND_BLUEPRINTS[0];
+
+  let chosenPool = bestPool;
+  if (avoidSubjects && avoidSubjects.size > 0) {
+    const freshBest = bestPool.filter((b) => !avoidSubjects.has(b.id));
+    if (freshBest.length > 0) {
+      chosenPool = freshBest;
+    } else {
+      const freshAny = candidates.filter((b) => !avoidSubjects.has(b.id));
+      if (freshAny.length > 0) chosenPool = freshAny;
+    }
+  }
+  const bp =
+    chosenPool[Math.floor(rng() * chosenPool.length)] ||
+    SINGLE_ISLAND_BLUEPRINTS[0];
 
   const cw = bp.colorways[Math.floor(rng() * bp.colorways.length)];
   const flipX = bp.canFlipX ? rng() < 0.5 : false;
@@ -2598,8 +3020,8 @@ export function rasterizeSingleIslandBlueprint(
   const S = targetSize;
   const B = bp.size;
   const slack = S - B;
-  const offR = slack > 0 ? Math.floor(slack / 2) : 0;
-  const offC = slack > 0 ? Math.floor(slack / 2) : 0;
+  const offR = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
+  const offC = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
 
   const bits = new Array(S * S).fill(0);
   const colorGrid = new Array(S * S).fill(0);
@@ -2617,46 +3039,51 @@ export function rasterizeSingleIslandBlueprint(
     }
   }
 
-  // If placed inside a slightly larger canvas (e.g. 10x10 inside 11x11), optionally sprout
-  // 2..5 connected accent tendrils along the outer margin without forming any 2x2 block
-  if (slack >= 1) {
-    const extraTarget = Math.min(6, slack * 3);
-    let added = 0;
-    for (let tries = 0; tries < 30 && added < extraTarget; tries++) {
-      const frontier: number[] = [];
-      for (let i = 0; i < S * S; i++) {
-        if (bits[i] !== 0) continue;
-        const r = Math.floor(i / S);
-        const c = i % S;
-        const inMargin =
-          r < offR || r >= offR + B || c < offC || c >= offC + B;
-        if (!inMargin) continue;
-        const adjFilled = neighbors[i].filter((nb) => bits[nb] === 1);
-        if (adjFilled.length === 1) {
-          frontier.push(i);
-        }
+  // Sprout 1..5 connected outer tendrils/roots/leaves without forming any 2x2 block
+  const extraTarget =
+    slack >= 1
+      ? 1 + Math.floor(rng() * Math.min(5, slack * 3 + 1))
+      : rng() < 0.8
+      ? 1 + Math.floor(rng() * 2)
+      : 0;
+  let added = 0;
+  for (let tries = 0; tries < 32 && added < extraTarget; tries++) {
+    const frontier: number[] = [];
+    for (let i = 0; i < S * S; i++) {
+      if (bits[i] !== 0) continue;
+      const r = Math.floor(i / S);
+      const c = i % S;
+      const onOuterZone =
+        slack >= 1
+          ? r < offR || r >= offR + B || c < offC || c >= offC + B
+          : r === 0 || r === S - 1 || c === 0 || c === S - 1;
+      if (!onOuterZone) continue;
+      const adjFilled = neighbors[i].filter((nb) => bits[nb] === 1);
+      if (adjFilled.length === 1) {
+        frontier.push(i);
       }
-      if (frontier.length === 0) break;
-      const pick = frontier[Math.floor(rng() * frontier.length)];
-      bits[pick] = 1;
-      const creates2x2 = quads2x2.some(
-        (q) =>
-          bits[q[0]] === 1 &&
-          bits[q[1]] === 1 &&
-          bits[q[2]] === 1 &&
-          bits[q[3]] === 1
-      );
-      if (creates2x2) {
-        bits[pick] = 0;
-      } else {
-        const parentNb = neighbors[pick].find((nb) => bits[nb] === 1);
-        colorGrid[pick] = parentNb !== undefined ? colorGrid[parentNb] || 2 : 2;
-        added++;
-      }
+    }
+    if (frontier.length === 0) break;
+    const pick = frontier[Math.floor(rng() * frontier.length)];
+    bits[pick] = 1;
+    const creates2x2 = quads2x2.some(
+      (q) =>
+        bits[q[0]] === 1 &&
+        bits[q[1]] === 1 &&
+        bits[q[2]] === 1 &&
+        bits[q[3]] === 1
+    );
+    if (creates2x2) {
+      bits[pick] = 0;
+    } else {
+      const parentNb = neighbors[pick].find((nb) => bits[nb] === 1);
+      colorGrid[pick] = parentNb !== undefined ? colorGrid[parentNb] || 2 : 2;
+      added++;
     }
   }
 
   return {
+    subjectId: bp.id,
     title: fullTitle,
     palette: [...cw.palette],
     bits,
@@ -2671,15 +3098,23 @@ export function rasterizeSingleIslandBlueprint(
 export function rasterizeDualBlueprint(
   targetSize: number,
   tier: 1 | 2 | 3 | 4 | 5,
-  rng: () => number
+  rng: () => number,
+  avoidSubjects?: ReadonlySet<string>
 ): {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
   mergedColorGrid: number[];
 } {
-  const minBp = targetSize >= 10 ? 10 : targetSize >= 8 ? 8 : targetSize >= 6 ? 5 : 5;
-  const bp = pickSquareBlueprintForSize(targetSize, minBp, rng);
+  const minBp =
+    targetSize >= 10 ? 8 : targetSize >= 8 ? 6 : targetSize >= 6 ? 5 : 5;
+  const bp = pickSquareBlueprintForSize(
+    Math.min(12, targetSize),
+    minBp,
+    rng,
+    avoidSubjects
+  );
   const base = rasterizeSquareBlueprint(bp, targetSize, rng, {
     addSceneAccents: tier >= 4,
   });
@@ -2688,10 +3123,11 @@ export function rasterizeDualBlueprint(
   const N = S * S;
   const bits = new Array(2 * N).fill(0);
   const mergedColorGrid = [...base.colorGrid];
+  const accentToGridA = rng() < 0.35;
 
   for (let i = 0; i < N; i++) {
     const colIdx = mergedColorGrid[i];
-    if (colIdx === 1) {
+    if (colIdx === 1 || (accentToGridA && colIdx === 3)) {
       bits[i] = 1;
     } else if (colIdx === 2 || colIdx === 3) {
       bits[N + i] = 1;
@@ -2740,6 +3176,7 @@ export function rasterizeDualBlueprint(
   }
 
   return {
+    subjectId: base.subjectId,
     title: base.title,
     palette: base.palette,
     bits,
@@ -2756,8 +3193,10 @@ export function rasterizeHexBlueprint(
   bp: PixelBlueprint,
   radius: number,
   coords: { index: number; q?: number; r: number }[],
-  rng: () => number
+  rng: () => number,
+  opts?: { gentleAnchor?: boolean }
 ): {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
@@ -2773,14 +3212,20 @@ export function rasterizeHexBlueprint(
   const colorGrid = new Array(coords.length).fill(0);
   const B = bp.size;
   const span = Math.max(1, radius - 1);
-  // Slightly tighter scale on R7 so outer hex ring can hold starry/floral accents
-  const scale = radius >= 7 ? 1.16 : 1.02;
+  // Slightly tighter scale on R6..R7 so outer hex ring can hold starry/floral accents
+  const scale = radius >= 7 ? 1.18 : radius === 6 ? 1.08 : 1.02;
+  const shiftX =
+    radius >= 5 && rng() < 0.45 ? (rng() < 0.5 ? -0.08 : 0.08) : 0;
+  const shiftY =
+    radius >= 5 && rng() < 0.45 ? (rng() < 0.5 ? -0.08 : 0.08) : 0;
+  const sparklePhase = Math.floor(rng() * 5);
+  const sparkleMod = radius >= 7 ? 3 + Math.floor(rng() * 2) : 5;
 
   for (const c of coords) {
     const q = c.q ?? 0;
     const r = c.r;
-    const nx = ((q + r / 2) / span) * scale;
-    const ny = (r / span) * scale;
+    const nx = ((q + r / 2) / span) * scale + shiftX;
+    const ny = (r / span) * scale + shiftY;
 
     if (Math.abs(nx) <= 1.02 && Math.abs(ny) <= 1.02) {
       const row = Math.max(
@@ -2797,25 +3242,42 @@ export function rasterizeHexBlueprint(
         bits[c.index] = 1;
         colorGrid[c.index] = val;
       }
-    } else if (radius >= 7) {
-      // Subtle outer-ring sparkles on Grandmaster R7 hex boards
-      const h = Math.abs(q * 7 + r * 13);
-      if (h % 4 === 0) {
+    } else if (radius >= 6) {
+      // Randomized outer-ring sparkles on R6..R7 hex boards
+      const h = Math.abs(q * 7 + r * 13 + sparklePhase);
+      if (h % sparkleMod === 0) {
         bits[c.index] = 1;
         colorGrid[c.index] = 3;
       }
     }
   }
 
-  if (!bp.canFlipX && radius >= 4 && coords.length > 0) {
-    const cornerIdx = rng() < 0.5 ? 0 : coords.length - 1;
-    if (bits[cornerIdx] === 0) {
-      bits[cornerIdx] = 1;
-      colorGrid[cornerIdx] = 3;
+  if (opts?.gentleAnchor) {
+    const anchorRow = rng() < 0.5 ? radius - 1 : 0;
+    for (const c of coords) {
+      if (c.r === anchorRow) {
+        bits[c.index] = 1;
+        if (colorGrid[c.index] === 0) colorGrid[c.index] = 2;
+      }
+    }
+  } else if (radius >= 4 && coords.length > 0) {
+    const outerRing = coords.filter(
+      (c) =>
+        Math.max(Math.abs(c.q ?? 0), Math.abs(c.r), Math.abs(-(c.q ?? 0) - c.r)) ===
+          radius - 1 && bits[c.index] === 0
+    );
+    const accents = !bp.canFlipX ? 1 + Math.floor(rng() * 2) : rng() < 0.65 ? 1 : 0;
+    for (let k = 0; k < accents && outerRing.length > 0; k++) {
+      const p = Math.floor(rng() * outerRing.length);
+      const cell = outerRing[p];
+      outerRing.splice(p, 1);
+      bits[cell.index] = 1;
+      colorGrid[cell.index] = 3;
     }
   }
 
   return {
+    subjectId: bp.id,
     title: fullTitle,
     palette: [...cw.palette],
     bits,

@@ -52,6 +52,7 @@ export {
 };
 
 interface CandidateArtMeta {
+  subjectId: string;
   title: string;
   palette: [string, string, string, string];
   /** Per-cell palette index (0..3) for square/hex, or merged W*H grid for dual */
@@ -111,7 +112,15 @@ export function getPreviousUtcDateString(utcDateStr: string): string {
 export function randomSeedToken(): string {
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let out = '';
-  for (let i = 0; i < 6; i++) {
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    const buf = new Uint32Array(7);
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < 7; i++) {
+      out += alphabet[buf[i] % alphabet.length];
+    }
+    return out;
+  }
+  for (let i = 0; i < 7; i++) {
     out += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
   return out;
@@ -307,15 +316,16 @@ function buildStandardCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
-  const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 6,
-    2: 8,
-    3: 10,
-    4: 12,
-    5: 15,
+  const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
+    1: [6, 7],
+    2: [8, 9],
+    3: [10, 11],
+    4: [12, 13],
+    5: [15, 16],
   };
-  const S = sizes[tier];
-  const minBp = S >= 12 ? 10 : S >= 10 ? 8 : S >= 8 ? 8 : 6;
+  const [sMin, sMax] = sizePairs[tier];
+  const S = rng() < 0.5 ? sMin : sMax;
+  const minBp = S >= 14 ? 10 : S >= 10 ? 8 : S >= 8 ? 6 : 5;
   const bp = pickSquareBlueprintForSize(Math.min(12, S), minBp, rng);
   const art = rasterizeSquareBlueprint(bp, S, rng, {
     addSceneAccents: tier >= 4,
@@ -328,6 +338,7 @@ function buildStandardCandidate(
     bits: art.bits,
     rules: {},
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: art.colorGrid,
@@ -356,9 +367,11 @@ function buildHexCandidate(
   const graph = buildTopologyGraph(topology);
 
   const maxBp = radius === 3 ? 6 : radius === 4 ? 8 : radius === 5 ? 10 : 12;
-  const minBp = radius <= 3 ? 5 : radius === 4 ? 6 : radius === 5 ? 8 : 10;
+  const minBp = radius <= 4 ? 5 : radius === 5 ? 6 : 8;
   const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
-  const art = rasterizeHexBlueprint(bp, radius, graph.coords, rng);
+  const art = rasterizeHexBlueprint(bp, radius, graph.coords, rng, {
+    gentleAnchor: tier === 1,
+  });
 
   if (!art.bits.includes(1)) {
     const mid = Math.floor(graph.cellCount / 2);
@@ -371,6 +384,7 @@ function buildHexCandidate(
     bits: art.bits,
     rules: {},
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: art.colorGrid,
@@ -387,14 +401,15 @@ function buildTorusCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
-  const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 7,
-    2: 8,
-    3: 9,
-    4: 9,
-    5: 10,
+  const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
+    1: [6, 7],
+    2: [8, 8],
+    3: [9, 10],
+    4: [9, 10],
+    5: [10, 11],
   };
-  const S = sizes[tier];
+  const [sMin, sMax] = sizePairs[tier];
+  const S = rng() < 0.5 ? sMin : sMax;
   const art = rasterizeTorusBlueprint(S, tier, rng);
 
   return {
@@ -402,6 +417,7 @@ function buildTorusCandidate(
     bits: art.bits,
     rules: {},
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: art.colorGrid,
@@ -418,14 +434,15 @@ function buildSingleIslandCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
-  const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 5,
-    2: 6,
-    3: 8,
-    4: 10,
-    5: 12,
+  const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
+    1: [5, 6],
+    2: [6, 7],
+    3: [8, 9],
+    4: [10, 11],
+    5: [12, 13],
   };
-  const S = sizes[tier];
+  const [sMin, sMax] = sizePairs[tier];
+  const S = rng() < 0.5 ? sMin : sMax;
   const topology: TopologySpec = { kind: 'square', width: S, height: S };
   const graph = buildTopologyGraph(topology);
   const art = rasterizeSingleIslandBlueprint(
@@ -440,6 +457,7 @@ function buildSingleIslandCandidate(
     bits: art.bits,
     rules: { singleIsland: true, forbid2x2Filled: true },
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: art.colorGrid,
@@ -456,14 +474,15 @@ function buildDualCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
-  const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 5,
-    2: 7,
-    3: 8,
-    4: 9,
-    5: 11,
+  const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
+    1: [5, 6],
+    2: [7, 8],
+    3: [8, 9],
+    4: [9, 10],
+    5: [11, 12],
   };
-  const S = sizes[tier];
+  const [sMin, sMax] = sizePairs[tier];
+  const S = rng() < 0.5 ? sMin : sMax;
   const N = S * S;
   const linkMode: 'exclusive' | 'combined_sum' =
     tier >= 3 && rng() < 0.45 ? 'combined_sum' : 'exclusive';
@@ -485,6 +504,7 @@ function buildDualCandidate(
     bits: art.bits,
     rules,
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: art.mergedColorGrid,
@@ -497,18 +517,19 @@ function buildFogCagesLevel(
   tier: 1 | 2 | 3 | 4 | 5,
   rng: () => number
 ): BuiltCandidate | null {
-  const sizes: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 6,
-    2: 8,
-    3: 9,
-    4: 11,
-    5: 14,
+  const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
+    1: [6, 6],
+    2: [8, 9],
+    3: [9, 10],
+    4: [11, 12],
+    5: [14, 15],
   };
-  const S = sizes[tier];
+  const [sMin, sMax] = sizePairs[tier];
+  const S = rng() < 0.5 ? sMin : sMax;
   const topology: TopologySpec = { kind: 'square', width: S, height: S };
   const graph = buildTopologyGraph(topology);
 
-  const minBp = S >= 11 ? 10 : S >= 8 ? 8 : 6;
+  const minBp = S >= 12 ? 8 : S >= 9 ? 6 : 5;
   const bp = pickSquareBlueprintForSize(Math.min(12, S), minBp, rng);
   const art = rasterizeSquareBlueprint(bp, S, rng, {
     addSceneAccents: tier >= 4,
@@ -665,6 +686,7 @@ function buildFogCagesLevel(
     },
     bits,
     art: {
+      subjectId: art.subjectId,
       title: art.title,
       palette: art.palette,
       colorGrid: syncColorGridWithBits(topology, bits, colorGrid, graph),
@@ -751,6 +773,7 @@ function repairZeroCageCandidate(
         },
         bits,
         art: {
+          subjectId: art.subjectId,
           title: art.title,
           palette: art.palette,
           colorGrid: syncColorGridWithBits(
@@ -928,6 +951,7 @@ function buildGuaranteedModeFallback(
       level: { ...base, difficulty: rep.humanDifficulty },
       bits,
       art: {
+        subjectId: 'fb_hex_crown',
         title: 'Golden Crown',
         palette: ['#18181B', '#FACC15', '#B45309', '#EF4444'],
         colorGrid,
@@ -977,6 +1001,7 @@ function buildGuaranteedModeFallback(
       level: { ...base, difficulty: rep.humanDifficulty },
       bits,
       art: {
+        subjectId: 'fb_dual_cottage',
         title: 'Cozy Cottage',
         palette: ['#F8FAFC', '#DC2626', '#D97706', '#0284C7'],
         colorGrid: mergedColorGrid,
@@ -1042,6 +1067,7 @@ function buildGuaranteedModeFallback(
     level: { ...baseLvl, difficulty: rep.humanDifficulty },
     bits,
     art: {
+      subjectId: 'fb_porcelain_cup',
       title: 'Porcelain Cup',
       palette: ['#FAF8F5', '#0D9488', '#5EEAD4', '#FACC15'],
       colorGrid,
@@ -1051,80 +1077,55 @@ function buildGuaranteedModeFallback(
 
 function buildUnlimitedFromTriplet(
   resolvedMode: GeneratableMode,
-  desiredTier: UnlimitedDifficultyTier,
+  seedTier: UnlimitedDifficultyTier,
   token: string
 ): {
   level: EligramLevel;
   seedCode: string;
   resolvedMode: GeneratableMode;
+  subjectKey: string;
 } {
-  const seedCode = formatUnlimitedSeedCode(resolvedMode, desiredTier, token);
+  const seedCode = formatUnlimitedSeedCode(resolvedMode, seedTier, token);
   const baseSeedStr = `eligram_unl_v1:${seedCode}`;
   const levelId = `unl_${seedCode}`;
   const collectionLabel = `Unlimited • ${seedCode}`;
   const subtitleLabel = `${MODE_DISPLAY_LABELS[resolvedMode]} • Seed ${seedCode}`;
 
-  let bestMatch: {
-    level: EligramLevel;
-    bits: number[];
-    art: CandidateArtMeta;
-    diffDist: number;
-  } | null = null;
-  let buildTier: 1 | 2 | 3 | 4 | 5 = desiredTier;
-
-  for (let attempt = 0; attempt < 16; attempt++) {
+  // Accept the very first valid zero-guess puzzle produced by this seed token
+  // so every blueprint & layout variation is sampled uniformly (no 16x tier funnel!)
+  let chosen: BuiltCandidate | null = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
     const rng = createMulberry32(
       hashSeedString(`${baseSeedStr}:att:${attempt}`)
     );
-    const built = buildCandidateForMode(levelId, resolvedMode, buildTier, rng);
-    if (!built) continue;
-
-    const actualTier = built.level.difficulty.maxTier;
-    const dist = Math.abs(actualTier - desiredTier);
-
-    if (!bestMatch || dist < bestMatch.diffDist) {
-      bestMatch = {
-        level: built.level,
-        bits: built.bits,
-        art: built.art,
-        diffDist: dist,
-      };
-    }
-    if (dist === 0) break;
-
-    if (actualTier > desiredTier) {
-      buildTier = Math.max(1, buildTier - 1) as 1 | 2 | 3 | 4 | 5;
-    } else if (actualTier < desiredTier) {
-      buildTier = Math.min(5, buildTier + 1) as 1 | 2 | 3 | 4 | 5;
+    const built = buildCandidateForMode(levelId, resolvedMode, seedTier, rng);
+    if (built) {
+      chosen = built;
+      break;
     }
   }
 
-  if (!bestMatch) {
-    const fb = buildGuaranteedModeFallback(levelId, resolvedMode);
-    bestMatch = {
-      level: fb.level,
-      bits: fb.bits,
-      art: fb.art,
-      diffDist: Math.abs(fb.level.difficulty.maxTier - desiredTier),
-    };
+  if (!chosen) {
+    chosen = buildGuaranteedModeFallback(levelId, resolvedMode);
   }
 
   const reveal = buildRevealFromArt(
-    bestMatch.level.topology,
-    bestMatch.art,
+    chosen.level.topology,
+    chosen.art,
     subtitleLabel,
     collectionLabel
   );
 
   const finalLevel: EligramLevel = {
-    ...bestMatch.level,
+    ...chosen.level,
     id: levelId,
     chapterId: 'unlimited_mode',
     titlePreview: `Unlimited (${seedCode})`,
     unlimitedMeta: {
       seedCode,
       mode: resolvedMode,
-      solutionBits: [...bestMatch.bits],
+      solutionBits: [...chosen.bits],
+      subjectKey: chosen.art.subjectId,
     },
     reveal,
   };
@@ -1137,6 +1138,7 @@ function buildUnlimitedFromTriplet(
       seedCode,
       mode: resolvedMode,
       solutionBits: exactBits,
+      subjectKey: chosen.art.subjectId,
     };
   }
   finalLevel.parSeconds = getLevelParSeconds(finalLevel);
@@ -1145,6 +1147,7 @@ function buildUnlimitedFromTriplet(
     level: finalLevel,
     seedCode,
     resolvedMode,
+    subjectKey: chosen.art.subjectId,
   };
 }
 
@@ -1257,10 +1260,15 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
         : ALL_DIFFICULTY_TIERS[
             Math.floor(tokenRng() * ALL_DIFFICULTY_TIERS.length)
           ]);
-    return buildUnlimitedFromTriplet(mode, tier, parsed.token);
+    const res = buildUnlimitedFromTriplet(mode, tier, parsed.token);
+    return {
+      level: res.level,
+      seedCode: res.seedCode,
+      resolvedMode: res.resolvedMode,
+    };
   }
 
-  // Fresh Unlimited roll respecting excludedModes and excludedTiers
+  // Fresh Unlimited roll respecting excludedModes, excludedTiers, and recent anti-repeat history
   const excludedModeSet = new Set<GeneratableMode>(opts.excludedModes ?? []);
   const allowedModes = ALL_GENERATABLE_MODES.filter(
     (m) => !excludedModeSet.has(m)
@@ -1277,42 +1285,126 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
   const tierPool =
     allowedTiers.length > 0 ? allowedTiers : ALL_DIFFICULTY_TIERS;
 
-  let fallbackResult: {
-    level: EligramLevel;
-    seedCode: string;
-    resolvedMode: GeneratableMode;
-  } | null = null;
-  let bestTierPenalty = Number.POSITIVE_INFINITY;
+  const avoidHashSet = new Set<string>(opts.avoidHashes ?? []);
+  const avoidSubjectList = opts.avoidSubjects ?? [];
+  const explicitTier =
+    opts.tier && opts.tier !== 'random' && !excludedTierSet.has(opts.tier)
+      ? opts.tier
+      : null;
 
-  for (let roll = 0; roll < 8; roll++) {
+  let bestCandidate: {
+    res: {
+      level: EligramLevel;
+      seedCode: string;
+      resolvedMode: GeneratableMode;
+      subjectKey: string;
+    };
+    tierViolated: boolean;
+    hashRepeated: boolean;
+    tierDist: number;
+    subjRecency: number;
+  } | null = null;
+
+  const isBetterCandidate = (
+    a: NonNullable<typeof bestCandidate>,
+    b: NonNullable<typeof bestCandidate>
+  ): boolean => {
+    if (a.tierViolated !== b.tierViolated) return !a.tierViolated;
+    if (a.hashRepeated !== b.hashRepeated) return !a.hashRepeated;
+    if (a.tierDist !== b.tierDist) return a.tierDist < b.tierDist;
+    return a.subjRecency < b.subjRecency;
+  };
+
+  const maxRolls =
+    explicitTier !== null || excludedTierSet.size > 0 || avoidHashSet.size > 0
+      ? 36
+      : 8;
+
+  for (let roll = 0; roll < maxRolls; roll++) {
     const token = randomSeedToken();
     const tokenRng = createMulberry32(hashSeedString(`tok:${token}`));
     const mode: GeneratableMode =
       opts.mode && opts.mode !== 'random' && !excludedModeSet.has(opts.mode)
         ? opts.mode
-        : modePool[(Math.floor(tokenRng() * modePool.length) + roll) % modePool.length];
-    const tier: UnlimitedDifficultyTier =
-      opts.tier && opts.tier !== 'random' && !excludedTierSet.has(opts.tier)
-        ? opts.tier
-        : tierPool[(Math.floor(tokenRng() * tierPool.length) + roll) % tierPool.length];
+        : modePool[Math.floor(tokenRng() * modePool.length)];
 
-    const res = buildUnlimitedFromTriplet(mode, tier, token);
+    let seedTier: UnlimitedDifficultyTier;
+    if (explicitTier !== null) {
+      if (roll % 4 === 2 && explicitTier > 1) {
+        seedTier = (explicitTier - 1) as UnlimitedDifficultyTier;
+      } else if (roll % 4 === 3 && explicitTier < 5) {
+        seedTier = (explicitTier + 1) as UnlimitedDifficultyTier;
+      } else {
+        seedTier = explicitTier;
+      }
+    } else {
+      seedTier = tierPool[Math.floor(tokenRng() * tierPool.length)];
+    }
+
+    const res = buildUnlimitedFromTriplet(mode, seedTier, token);
     const actualTier = res.level.difficulty.maxTier;
     const tierViolated =
       allowedTiers.length > 0 && excludedTierSet.has(actualTier);
+    const tierDist =
+      explicitTier !== null
+        ? Math.abs(actualTier - explicitTier)
+        : tierViolated
+        ? Math.min(...tierPool.map((t) => Math.abs(actualTier - t)))
+        : 0;
+    const hashRepeated = avoidHashSet.has(res.level.solutionHash);
+    // -1 = completely unplayed subject; 0..N = older..more recent in history
+    const subjRecency = avoidSubjectList.lastIndexOf(res.subjectKey);
 
-    if (!tierViolated) {
-      return res;
+    // Ideal fresh puzzle: allowed tier, exact requested tier (if any), fresh board hash, and fresh subject!
+    if (
+      !tierViolated &&
+      tierDist === 0 &&
+      !hashRepeated &&
+      subjRecency === -1
+    ) {
+      return {
+        level: res.level,
+        seedCode: res.seedCode,
+        resolvedMode: res.resolvedMode,
+      };
     }
 
-    const minAllowedDist = Math.min(
-      ...tierPool.map((t) => Math.abs(actualTier - t))
-    );
-    if (!fallbackResult || minAllowedDist < bestTierPenalty) {
-      fallbackResult = res;
-      bestTierPenalty = minAllowedDist;
+    const cand = {
+      res,
+      tierViolated,
+      hashRepeated,
+      tierDist,
+      subjRecency,
+    };
+    if (!bestCandidate || isBetterCandidate(cand, bestCandidate)) {
+      bestCandidate = cand;
+    }
+
+    // Fast exit once we have a fresh board hash in an allowed tier after checking enough rolls for unplayed subjects
+    if (
+      roll >= 15 &&
+      bestCandidate &&
+      !bestCandidate.tierViolated &&
+      !bestCandidate.hashRepeated &&
+      bestCandidate.subjRecency === -1 &&
+      bestCandidate.tierDist <= 1
+    ) {
+      break;
+    }
+    if (
+      roll >= 24 &&
+      bestCandidate &&
+      !bestCandidate.tierViolated &&
+      !bestCandidate.hashRepeated &&
+      bestCandidate.tierDist === 0
+    ) {
+      break;
     }
   }
 
-  return fallbackResult!;
+  return {
+    level: bestCandidate!.res.level,
+    seedCode: bestCandidate!.res.seedCode,
+    resolvedMode: bestCandidate!.res.resolvedMode,
+  };
 }

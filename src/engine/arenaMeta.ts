@@ -37,6 +37,8 @@ export interface GeneratePuzzleOptions {
   excludedModes?: GeneratableMode[];
   excludedTiers?: UnlimitedDifficultyTier[];
   seedCode?: string;
+  avoidHashes?: string[];
+  avoidSubjects?: string[];
 }
 
 export const MODE_DISPLAY_LABELS: Record<GeneratableMode, string> = {

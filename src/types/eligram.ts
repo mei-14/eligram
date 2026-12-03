@@ -131,6 +131,7 @@ export interface EligramLevel {
     seedCode: string;
     mode: string;
     solutionBits: number[];
+    subjectKey?: string;
   };
   solutionHash: string;
   reveal?: PixelArtReveal;
@@ -229,6 +230,8 @@ export interface EligramSaveState {
   dailyHistory?: Record<string, DailyHistoryEntry>;
   unlimitedSolvedCount?: number;
   unlimitedBestStreak?: number;
+  recentUnlimitedHashes?: string[];
+  recentUnlimitedSubjects?: string[];
   unlimitedPrefs?: {
     mode:
       | 'standard'

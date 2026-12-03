@@ -800,4 +800,58 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       }
     }
   });
+
+  it('never repeats Unlimited boards across consecutive runs and preserves deterministic seed replay', () => {
+    const seenHashes: string[] = [];
+    const seenSubjects: string[] = [];
+
+    // Simulate 25 consecutive Unlimited boards across runs (Random Mix)
+    for (let i = 0; i < 25; i++) {
+      const gen = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: 'random',
+        tier: 'random',
+        avoidHashes: seenHashes,
+        avoidSubjects: seenSubjects,
+      });
+      expect(seenHashes).not.toContain(gen.level.solutionHash);
+      const subj = gen.level.unlimitedMeta?.subjectKey ?? '';
+      expect(subj.length).toBeGreaterThan(0);
+      expect(seenSubjects).not.toContain(subj);
+
+      seenHashes.push(gen.level.solutionHash);
+      seenSubjects.push(subj);
+
+      // Replaying via shared seedCode reproduces the exact same board even with history populated
+      if (i === 0 || i === 12) {
+        const replayed = generateVerifiedPuzzle({
+          kind: 'unlimited',
+          seedCode: gen.seedCode,
+          avoidHashes: seenHashes,
+          avoidSubjects: seenSubjects,
+        });
+        expect(replayed.level.solutionHash).toBe(gen.level.solutionHash);
+      }
+    }
+
+    // Even when locked to a single mode & higher tiers (e.g. Single Island T3..T5), 14 consecutive boards never repeat a hash
+    const narrowHashes: string[] = [];
+    const narrowSubjects: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      const gen = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: 'single_island',
+        tier: 'random',
+        excludedTiers: [1, 2],
+        avoidHashes: narrowHashes,
+        avoidSubjects: narrowSubjects,
+      });
+      expect(narrowHashes).not.toContain(gen.level.solutionHash);
+      narrowHashes.push(gen.level.solutionHash);
+      if (gen.level.unlimitedMeta?.subjectKey) {
+        narrowSubjects.push(gen.level.unlimitedMeta.subjectKey);
+      }
+    }
+    expect(new Set(narrowSubjects).size).toBeGreaterThanOrEqual(10);
+  });
 });

@@ -722,6 +722,16 @@ export const App: React.FC = () => {
         : 3;
       const startRunScore = carrySession ? curSess.runScore ?? 0 : 0;
       const curPrefs = latestSaveRef.current.unlimitedPrefs;
+      const priorHashes = [
+        ...(latestSaveRef.current.recentUnlimitedHashes ?? []),
+        ...(curSess?.level.solutionHash ? [curSess.level.solutionHash] : []),
+      ];
+      const priorSubjects = [
+        ...(latestSaveRef.current.recentUnlimitedSubjects ?? []),
+        ...(curSess?.level.unlimitedMeta?.subjectKey
+          ? [curSess.level.unlimitedMeta.subjectKey]
+          : []),
+      ];
 
       setGeneratingArena('unlimited');
       try {
@@ -733,24 +743,48 @@ export const App: React.FC = () => {
           excludedModes: opts.excludedModes ?? curPrefs?.excludedModes ?? [],
           excludedTiers: opts.excludedTiers ?? curPrefs?.excludedTiers ?? [],
           seedCode: opts.seedCode,
+          avoidHashes: opts.seedCode ? undefined : priorHashes,
+          avoidSubjects: opts.seedCode ? undefined : priorSubjects,
         });
-        setSaveState((prev) => ({
-          ...prev,
-          activeUnlimitedSession: {
-            level: res.level,
-            progress: {
-              status: 'unstarted',
-              cells: [],
-              whatIfStack: [],
-              manualClueStrikes: [],
-              elapsedSeconds: 0,
+        const newSubjectKey =
+          res.level.unlimitedMeta?.subjectKey || res.level.reveal?.title;
+        setSaveState((prev) => {
+          const nextHashes = [
+            ...(prev.recentUnlimitedHashes ?? []).filter(
+              (h) => h !== res.level.solutionHash
+            ),
+            res.level.solutionHash,
+          ].slice(-80);
+          const nextSubjects = newSubjectKey
+            ? [
+                ...(prev.recentUnlimitedSubjects ?? []).filter(
+                  (s) => s !== newSubjectKey
+                ),
+                newSubjectKey,
+              ].slice(-45)
+            : prev.recentUnlimitedSubjects ?? [];
+          const nextSave: EligramSaveState = {
+            ...prev,
+            recentUnlimitedHashes: nextHashes,
+            recentUnlimitedSubjects: nextSubjects,
+            activeUnlimitedSession: {
+              level: res.level,
+              progress: {
+                status: 'unstarted',
+                cells: [],
+                whatIfStack: [],
+                manualClueStrikes: [],
+                elapsedSeconds: 0,
+              },
+              heartsLeft: startHearts,
+              runScore: startRunScore,
+              mistakeCells: [],
+              awaitingNextBoard: false,
             },
-            heartsLeft: startHearts,
-            runScore: startRunScore,
-            mistakeCells: [],
-            awaitingNextBoard: false,
-          },
-        }));
+          };
+          latestSaveRef.current = nextSave;
+          return nextSave;
+        });
         setScreen({
           view: 'play',
           levelId: res.level.id,
