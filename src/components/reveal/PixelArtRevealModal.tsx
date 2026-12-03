@@ -101,21 +101,35 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   const [playerName, setPlayerName] = useState<string>(() =>
     getSavedPlayerNickname()
   );
+  const initialCachedBoard = daily
+    ? getCachedDailyLeaderboard(daily.dailyDate)
+    : comm && !isUnverifiedCommunity
+    ? getCachedLeaderboard(comm.dbId)
+    : [];
+  const initialCachedRank = daily
+    ? getCachedMyDailyRank(daily.dailyDate)
+    : comm && !isUnverifiedCommunity
+    ? getCachedMyLeaderboardRank(comm.dbId)
+    : null;
+  const hasInitialCache = initialCachedBoard !== null;
+
   const [postingScore, setPostingScore] = useState(false);
-  const [scorePosted, setScorePosted] = useState(false);
+  const [leaderboardLoading, setLeaderboardLoading] = useState<boolean>(() =>
+    Boolean((daily || (comm && !isUnverifiedCommunity)) && !hasInitialCache)
+  );
+  const [scorePosted, setScorePosted] = useState<boolean>(() =>
+    Boolean(
+      initialCachedRank !== null ||
+        (initialCachedBoard && initialCachedBoard.some((r) => r.isMe))
+    )
+  );
   const [scoreError, setScoreError] = useState('');
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => {
-    if (daily) return getCachedDailyLeaderboard(daily.dailyDate) ?? [];
-    return comm && !isUnverifiedCommunity
-      ? getCachedLeaderboard(comm.dbId) ?? []
-      : [];
-  });
-  const [myRank, setMyRank] = useState<PersonalLeaderboardRank | null>(() => {
-    if (daily) return getCachedMyDailyRank(daily.dailyDate);
-    return comm && !isUnverifiedCommunity
-      ? getCachedMyLeaderboardRank(comm.dbId)
-      : null;
-  });
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(
+    () => initialCachedBoard ?? []
+  );
+  const [myRank, setMyRank] = useState<PersonalLeaderboardRank | null>(
+    () => initialCachedRank
+  );
 
   const [socialTab, setSocialTab] = useState<'leaderboard' | 'comments'>(
     isUnverifiedCommunity ? 'comments' : 'leaderboard'
@@ -125,26 +139,53 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
   );
 
   useEffect(() => {
+    let cancelled = false;
     if (daily) {
+      const cachedNow = getCachedDailyLeaderboard(daily.dailyDate);
+      if (cachedNow === null) {
+        setLeaderboardLoading(true);
+      }
       fetchDailyLeaderboardWithRank(daily.dailyDate)
         .then((res) => {
+          if (cancelled) return;
           setLeaderboard(res.entries);
           setMyRank(res.myRank);
           if (res.myRank || res.entries.some((r) => r.isMe)) {
             setScorePosted(true);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLeaderboardLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!comm || isUnverifiedCommunity) {
+      setLeaderboardLoading(false);
       return;
     }
-    if (!comm || isUnverifiedCommunity) return;
+    const cachedComm = getCachedLeaderboard(comm.dbId);
+    if (cachedComm === null) {
+      setLeaderboardLoading(true);
+    }
     fetchLevelLeaderboardWithRank(comm.dbId)
       .then((res) => {
+        if (cancelled) return;
         setLeaderboard(res.entries);
         setMyRank(res.myRank);
-        if (res.myRank || res.entries.some((r) => r.isMe)) setScorePosted(true);
+        if (res.myRank || res.entries.some((r) => r.isMe)) {
+          setScorePosted(true);
+        }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLeaderboardLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [comm?.dbId, daily?.dailyDate, isUnverifiedCommunity]);
 
   const handleToggleLike = async () => {
@@ -464,7 +505,10 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                       }`}
                     >
                       <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                      Top 50 ({leaderboard.length})
+                      Top 50
+                      {leaderboardLoading && leaderboard.length === 0
+                        ? ''
+                        : ` (${leaderboard.length})`}
                     </button>
                     <button
                       type="button"
@@ -482,110 +526,133 @@ export const PixelArtRevealModal: React.FC<PixelArtRevealModalProps> = ({
                 ) : (
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-primary)] pb-1 border-b border-[var(--paper-border)]">
                     <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                    Global Daily Top 50 ({leaderboard.length})
+                    Global Daily Top 50
+                    {leaderboardLoading && leaderboard.length === 0
+                      ? ''
+                      : ` (${leaderboard.length})`}
                   </div>
                 )}
 
                 {socialTab === 'leaderboard' || daily ? (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                        {myRank
-                          ? `Your Rank: #${myRank.rank} of ${myRank.totalEntries} (${formatClock(
-                              myRank.clearSeconds
-                            )})`
-                          : '0-Hint Speed Rankings'}
-                      </span>
-                      {scorePosted && (
-                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5">
-                          <Check className="w-3 h-3" /> Posted
-                        </span>
-                      )}
+                  leaderboardLoading ? (
+                    <div className="py-3.5 flex items-center justify-center gap-2 text-xs text-[var(--ink-muted)]">
+                      <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[var(--accent-primary)] border-t-transparent animate-spin" />
+                      <span>Loading leaderboard...</span>
                     </div>
-
-                    {isReplayRun ? (
-                      <p className="text-[11px] text-[var(--ink-muted)]">
-                        {myRank ? (
-                          <>
-                            Your first finish (
-                            <strong>{formatClock(myRank.clearSeconds)}</strong>) is
-                            locked on the Leaderboard. Replays count for personal ★
-                            mastery!
-                          </>
-                        ) : (
-                          <>
-                            Replay run — only your first finish qualifies for the
-                            Leaderboard (personal ★ mastery still updates!).
-                          </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                          {myRank
+                            ? `Your Rank: #${myRank.rank} of ${myRank.totalEntries} (${formatClock(
+                                myRank.clearSeconds
+                              )})`
+                            : '0-Hint Speed Rankings'}
+                        </span>
+                        {(scorePosted ||
+                          myRank !== null ||
+                          leaderboard.some((r) => r.isMe)) && (
+                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5">
+                            <Check className="w-3 h-3" /> Posted
+                          </span>
                         )}
-                      </p>
-                    ) : scorePosted && myRank ? (
-                      <p className="text-[11px] text-[var(--ink-muted)]">
-                        First finish locked in at{' '}
-                        <strong>{formatClock(myRank.clearSeconds)}</strong> as{' '}
-                        <strong>@{myRank.playerName}</strong>!
-                      </p>
-                    ) : noHintsMet ? (
-                      <form onSubmit={handlePostLeaderboard} className="flex gap-1.5">
-                        <input
-                          type="text"
-                          maxLength={24}
-                          placeholder="Your nickname for leaderboard..."
-                          value={playerName}
-                          onChange={(e) => setPlayerName(e.target.value)}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs"
-                        />
-                        <button
-                          type="submit"
-                          disabled={postingScore}
-                          className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] text-white text-xs font-bold hover:opacity-95 disabled:opacity-50 shrink-0"
-                        >
-                          {postingScore
-                            ? 'Posting...'
-                            : `Post ${formatClock(elapsedSeconds)}`}
-                        </button>
-                      </form>
-                    ) : (
-                      <p className="text-[11px] text-[var(--ink-muted)]">
-                        Only <strong>0-Hint</strong> first clears qualify for the
-                        Leaderboard.
-                      </p>
-                    )}
-
-                    {scoreError && (
-                      <p className="text-[11px] text-rose-600 font-medium">
-                        {scoreError}
-                      </p>
-                    )}
-
-                    {leaderboard.length > 0 && (
-                      <div className="space-y-1 pt-1 max-h-40 overflow-y-auto">
-                        {leaderboard.map((entry, idx) => (
-                          <div
-                            key={entry.id}
-                            className={`flex items-center justify-between text-xs px-2 py-1 rounded-lg ${
-                              entry.isMe
-                                ? 'bg-teal-500/15 font-bold text-[var(--accent-primary)]'
-                                : 'bg-[var(--paper-surface)]'
-                            }`}
-                          >
-                            <span className="truncate">
-                              <span className="font-mono text-[var(--ink-muted)] mr-1.5">
-                                #{idx + 1}
-                              </span>
-                              @{entry.playerName}
-                            </span>
-                            <span className="font-mono shrink-0 flex items-center gap-1.5">
-                              <span className="text-amber-500 text-[10px]">
-                                {'★'.repeat(entry.stars)}
-                              </span>
-                              {formatClock(entry.clearSeconds)}
-                            </span>
-                          </div>
-                        ))}
                       </div>
-                    )}
-                  </>
+
+                      {isReplayRun ? (
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          {myRank ? (
+                            <>
+                              Your first finish (
+                              <strong>{formatClock(myRank.clearSeconds)}</strong>) is
+                              locked on the Leaderboard. Replays count for personal ★
+                              mastery!
+                            </>
+                          ) : (
+                            <>
+                              Replay run — only your first finish qualifies for the
+                              Leaderboard (personal ★ mastery still updates!).
+                            </>
+                          )}
+                        </p>
+                      ) : (scorePosted ||
+                          myRank !== null ||
+                          leaderboard.some((r) => r.isMe)) &&
+                        myRank ? (
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          First finish locked in at{' '}
+                          <strong>{formatClock(myRank.clearSeconds)}</strong> as{' '}
+                          <strong>@{myRank.playerName}</strong>!
+                        </p>
+                      ) : scorePosted || leaderboard.some((r) => r.isMe) ? (
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          First finish posted to the Leaderboard!
+                        </p>
+                      ) : noHintsMet ? (
+                        <form onSubmit={handlePostLeaderboard} className="flex gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={24}
+                            placeholder="Your nickname for leaderboard..."
+                            value={playerName}
+                            onChange={(e) => setPlayerName(e.target.value)}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--paper-surface)] border border-[var(--paper-border)] text-xs"
+                          />
+                          <button
+                            type="submit"
+                            disabled={postingScore}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] text-white text-xs font-bold hover:opacity-95 disabled:opacity-50 shrink-0"
+                          >
+                            {postingScore
+                              ? 'Posting...'
+                              : `Post ${formatClock(elapsedSeconds)}`}
+                          </button>
+                        </form>
+                      ) : (
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          Only <strong>0-Hint</strong> first clears qualify for the
+                          Leaderboard.
+                        </p>
+                      )}
+
+                      {scoreError && (
+                        <p className="text-[11px] text-rose-600 font-medium">
+                          {scoreError}
+                        </p>
+                      )}
+
+                      {leaderboard.length > 0 ? (
+                        <div className="space-y-1 pt-1 max-h-40 overflow-y-auto">
+                          {leaderboard.map((entry, idx) => (
+                            <div
+                              key={entry.id}
+                              className={`flex items-center justify-between text-xs px-2 py-1 rounded-lg ${
+                                entry.isMe
+                                  ? 'bg-teal-500/15 font-bold text-[var(--accent-primary)]'
+                                  : 'bg-[var(--paper-surface)]'
+                              }`}
+                            >
+                              <span className="truncate">
+                                <span className="font-mono text-[var(--ink-muted)] mr-1.5">
+                                  #{idx + 1}
+                                </span>
+                                @{entry.playerName}
+                              </span>
+                              <span className="font-mono shrink-0 flex items-center gap-1.5">
+                                <span className="text-amber-500 text-[10px]">
+                                  {'★'.repeat(entry.stars)}
+                                </span>
+                                {formatClock(entry.clearSeconds)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[var(--ink-muted)] pt-1">
+                          No 0-hint clears posted yet — be the first!
+                        </p>
+                      )}
+                    </>
+                  )
                 ) : comm ? (
                   <LevelCommentsFeed
                     levelDbId={comm.dbId}

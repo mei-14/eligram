@@ -20,8 +20,9 @@ interface DualGridBoardProps {
   viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  lockedCells?: ReadonlySet<number>;
   cancelDragToken?: number;
-  onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
+  onApplyCells: (updates: { cell: number; state: CellVal }[]) => boolean | void;
   onToggleClueStrike: (lineId: string) => void;
 }
 
@@ -38,6 +39,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   viewportHeight,
   hintFocusLines,
   hintPreviewCells,
+  lockedCells,
   cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
@@ -56,6 +58,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
   const svgARef = useRef<SVGSVGElement | null>(null);
   const svgBRef = useRef<SVGSVGElement | null>(null);
+  const lastPenTimeRef = useRef<number>(-10000);
 
   const dragRef = useRef<{
     active: boolean;
@@ -284,12 +287,28 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
     const handleSubPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
       if (panMode) return;
+      if (e.pointerType === 'pen') {
+        lastPenTimeRef.current = performance.now();
+      }
+      if (dragRef.current?.active) return;
+      if (e.pointerType === 'touch') {
+        if (performance.now() - lastPenTimeRef.current < 1500) return;
+        if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+      }
       const targetEl = e.target as Element | null;
       if (targetEl?.closest('[data-clue-hit]')) return;
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
       const hit = clientToSubGridRC(e.clientX, e.clientY);
       if (!hit || !hit.inBounds) return;
+
+      const { rawR: r, rawC: c } = hit;
+      const idx = offset + r * W + c;
+      setHoverRC({ r, c });
+      if (lockedCells?.has(idx)) {
+        e.preventDefault();
+        return;
+      }
 
       e.preventDefault();
       try {
@@ -298,19 +317,11 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
         // Ignore
       }
 
-      const { rawR: r, rawC: c } = hit;
-      const idx = offset + r * W + c;
       const originState = (cells[idx] ?? 0) as CellVal;
       const effectiveTool: 1 | 2 =
-        e.pointerType === 'mouse' && e.button === 2
-          ? activeTool === 1
-            ? 2
-            : 1
-          : activeTool;
+        e.pointerType === 'mouse' && e.button === 2 ? 2 : activeTool;
       const targetState: CellVal =
         originState === effectiveTool ? 0 : effectiveTool;
-
-      setHoverRC({ r, c });
       dragRef.current = {
         active: true,
         pointerId: e.pointerId,
@@ -324,11 +335,17 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
         lockedAxis: 'none',
         visited: new Set([idx]),
       };
-      onApplyCells([{ cell: idx, state: targetState }]);
+      const keepGoing = onApplyCells([{ cell: idx, state: targetState }]);
+      if (keepGoing === false) {
+        endDrag(e);
+      }
     };
 
     const handleSubPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
       if (panMode) return;
+      if (e.pointerType === 'pen') {
+        lastPenTimeRef.current = performance.now();
+      }
       const st = dragRef.current;
       if (!st || !st.active) {
         const hoverHit = clientToSubGridRC(e.clientX, e.clientY);
@@ -393,6 +410,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
           const idx = offset + ir * W + ic;
           if (!st.visited.has(idx)) {
             st.visited.add(idx);
+            if (lockedCells?.has(idx)) continue;
             const curVal = (cells[idx] ?? 0) as CellVal;
             if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
               updates.push({ cell: idx, state: st.targetState });
@@ -404,7 +422,10 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       }
 
       if (updates.length > 0) {
-        onApplyCells(updates);
+        const keepGoing = onApplyCells(updates);
+        if (keepGoing === false) {
+          endDrag(e);
+        }
       }
     };
 
@@ -630,6 +651,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
               const isMirrorHover = hoverRC?.r === r && hoverRC?.c === c;
               const inCross = hoverRC?.r === r || hoverRC?.c === c;
               const hintPrev = hintPreviewCells.get(idx);
+              const isLocked = !!lockedCells?.has(idx);
 
               return (
                 <g
@@ -637,7 +659,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                   data-dual-grid={grid}
                   data-dual-r={r}
                   data-dual-c={c}
-                  className="cursor-pointer"
+                  className={isLocked ? 'cursor-default' : 'cursor-pointer'}
                 >
                   <rect
                     x={x}
@@ -649,10 +671,13 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                         ? grid === 'A'
                           ? 'var(--ink-primary)'
                           : 'var(--accent-primary)'
+                        : val === 2 && isLocked
+                        ? 'var(--accent-warm)'
                         : inCross
                         ? 'var(--paper-elevated)'
                         : 'var(--paper-surface)'
                     }
+                    fillOpacity={val === 2 && isLocked ? 0.08 : 1}
                     stroke={
                       isMirrorHover
                         ? 'var(--accent-primary)'
@@ -671,11 +696,13 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                         } L${x + S * 0.28},${y + S * 0.72}`}
                         fill="none"
                         stroke={
-                          hasExclusiveRule && pVal === 1
+                          isLocked
+                            ? 'var(--accent-warm)'
+                            : hasExclusiveRule && pVal === 1
                             ? 'var(--accent-amber)'
                             : 'var(--ink-muted)'
                         }
-                        strokeWidth={1.9}
+                        strokeWidth={isLocked ? 2.3 : 1.9}
                         strokeLinecap="round"
                       />
                     </g>

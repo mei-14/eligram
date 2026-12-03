@@ -28,7 +28,6 @@ import {
   getTodayUtcDateString,
 } from './arenaMeta';
 import {
-  COMPACT_TINY_BLUEPRINTS,
   pickSquareBlueprintForSize,
   rasterizeDualBlueprint,
   rasterizeHexBlueprint,
@@ -901,20 +900,16 @@ function buildGuaranteedModeFallback(
   levelId: string,
   mode: GeneratableMode
 ): BuiltCandidate {
-  const rng = createMulberry32(hashSeedString(`fb:${levelId}:${mode}`));
-
   if (mode === 'hex') {
     const topology: TopologySpec = { kind: 'hex', radius: 3 };
     const graph = buildTopologyGraph(topology);
-    const bp = COMPACT_TINY_BLUEPRINTS[4]; // Golden Crown
-    const art = rasterizeHexBlueprint(bp, 3, graph.coords, rng);
-    for (const c of graph.coords) {
-      if (c.r === 0) {
-        art.bits[c.index] = 1;
-        if (art.colorGrid[c.index] === 0) art.colorGrid[c.index] = 2;
-      }
-    }
-    const lines = deriveStandardLines(topology, art.bits);
+    const bits = graph.coords.map((c) =>
+      c.r === 0 || c.q === 0 || c.r === 2 ? 1 : 0
+    );
+    const colorGrid = graph.coords.map((c, i) =>
+      bits[i] === 0 ? 0 : c.r === 0 ? 1 : c.r === 2 ? 2 : 3
+    );
+    const lines = deriveStandardLines(topology, bits);
     const base: EligramLevel = {
       id: levelId,
       chapterId: 'generated',
@@ -926,13 +921,17 @@ function buildGuaranteedModeFallback(
       cages: [],
       rules: {},
       difficulty: { maxTier: 1, label: 'Gentle' },
-      solutionHash: computeSolutionHash(art.bits),
+      solutionHash: computeSolutionHash(bits),
     };
     const rep = solvePuzzle(base, undefined, 5, graph);
     return {
       level: { ...base, difficulty: rep.humanDifficulty },
-      bits: art.bits,
-      art: { title: art.title, palette: art.palette, colorGrid: art.colorGrid },
+      bits,
+      art: {
+        title: 'Golden Crown',
+        palette: ['#18181B', '#FACC15', '#B45309', '#EF4444'],
+        colorGrid,
+      },
     };
   }
 
@@ -990,8 +989,11 @@ function buildGuaranteedModeFallback(
     mode === 'torus'
       ? { kind: 'square', width: W, height: W, wrapX: true, wrapY: true }
       : { kind: 'square', width: W, height: W };
-  // Porcelain Cup (5x5: 1 connected island, zero 2x2 blocks, wraps X & Y, 100% T1 unique!)
-  const rows = ['11111', '1...1', '1.221', '1...1', '22222'];
+  // 5x5 Teacup: 1 connected island, zero 2x2 blocks, wraps X & Y, and 100% cyclic-unique!
+  const rows =
+    mode === 'torus'
+      ? ['11111', '1....', '1.22.', '1..2.', '22222']
+      : ['11111', '1...1', '1.221', '1...1', '22222'];
   const bits: number[] = [];
   const colorGrid: number[] = [];
   for (const row of rows) {
@@ -1126,6 +1128,17 @@ function buildUnlimitedFromTriplet(
     },
     reveal,
   };
+  const verified = solvePuzzle(finalLevel, undefined, 5);
+  if (verified.solved && !verified.contradiction) {
+    const exactBits = verified.board.map((v) => (v === 1 ? 1 : 0));
+    finalLevel.solutionHash = computeSolutionHash(exactBits);
+    finalLevel.difficulty = verified.humanDifficulty;
+    finalLevel.unlimitedMeta = {
+      seedCode,
+      mode: resolvedMode,
+      solutionBits: exactBits,
+    };
+  }
   finalLevel.parSeconds = getLevelParSeconds(finalLevel);
 
   return {

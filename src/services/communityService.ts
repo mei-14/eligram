@@ -206,6 +206,14 @@ const inFlightVaultFetches = new Map<
 >();
 const leaderboardCache = new Map<string, LeaderboardEntry[]>();
 const myRankCache = new Map<string, PersonalLeaderboardRank | null>();
+const inFlightLevelLeaderboard = new Map<
+  string,
+  Promise<{ entries: LeaderboardEntry[]; myRank: PersonalLeaderboardRank | null }>
+>();
+const inFlightCommunitySubmits = new Map<
+  string,
+  Promise<{ stars: 0 | 1 | 2 | 3; postedToLeaderboard: boolean }>
+>();
 const commentsCache = new Map<string, CommunityCommentEntry[]>();
 
 export function getCachedCommunityLevels(
@@ -235,7 +243,16 @@ export function getCachedThreadComments(
 export function warmCommunityVaultCache(): void {
   if (!supabaseInstance) return;
   void flushPendingCommunityClears().catch(() => {});
+  void flushPendingDailyClears().catch(() => {});
   void fetchCommunityLevels({ sortBy: 'newest' }).catch(() => {});
+}
+
+export function warmDailyLeaderboardCache(dailyDate: string): void {
+  if (!supabaseInstance) return;
+  void flushPendingDailyClears()
+    .catch(() => {})
+    .then(() => fetchDailyLeaderboardWithRank(dailyDate))
+    .catch(() => {});
 }
 
 export function prefetchThreadComments(levelDbId: string): void {
@@ -503,55 +520,70 @@ export async function fetchLevelLeaderboardWithRank(levelDbId: string): Promise<
   entries: LeaderboardEntry[];
   myRank: PersonalLeaderboardRank | null;
 }> {
-  const clientId = getClientFingerprint();
-  const { data, error } = await getSupabase().rpc(
-    'get_level_leaderboard_with_my_rank',
-    {
-      p_level_id: levelDbId,
-      p_client_id: clientId,
+  const existing = inFlightLevelLeaderboard.get(levelDbId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const pendingSubmit = inFlightCommunitySubmits.get(levelDbId);
+    if (pendingSubmit) {
+      await pendingSubmit.catch(() => {});
     }
-  );
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const payload = (data ?? { entries: [], my_rank: null }) as {
-    entries: {
-      id: number;
-      player_name: string;
-      clear_seconds: number;
-      stars: 1 | 2 | 3;
-      created_at: string;
-      is_me: boolean;
-    }[];
-    my_rank: RawPersonalRank | null;
-  };
-
-  const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
-    id: row.id,
-    playerName: row.player_name,
-    clearSeconds: row.clear_seconds,
-    stars: row.stars,
-    createdAt: row.created_at,
-    isMe: !!row.is_me,
-  }));
-
-  const myRank: PersonalLeaderboardRank | null = payload.my_rank
-    ? {
-        id: payload.my_rank.id,
-        playerName: payload.my_rank.player_name,
-        clearSeconds: payload.my_rank.clear_seconds,
-        stars: payload.my_rank.stars,
-        createdAt: payload.my_rank.created_at,
-        rank: payload.my_rank.rank,
-        totalEntries: payload.my_rank.total_entries,
+    const clientId = getClientFingerprint();
+    const { data, error } = await getSupabase().rpc(
+      'get_level_leaderboard_with_my_rank',
+      {
+        p_level_id: levelDbId,
+        p_client_id: clientId,
       }
-    : null;
+    );
 
-  leaderboardCache.set(levelDbId, entries);
-  myRankCache.set(levelDbId, myRank);
-  return { entries, myRank };
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const payload = (data ?? { entries: [], my_rank: null }) as {
+      entries: {
+        id: number;
+        player_name: string;
+        clear_seconds: number;
+        stars: 1 | 2 | 3;
+        created_at: string;
+        is_me: boolean;
+      }[];
+      my_rank: RawPersonalRank | null;
+    };
+
+    const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
+      id: row.id,
+      playerName: row.player_name,
+      clearSeconds: row.clear_seconds,
+      stars: row.stars,
+      createdAt: row.created_at,
+      isMe: !!row.is_me,
+    }));
+
+    const myRank: PersonalLeaderboardRank | null = payload.my_rank
+      ? {
+          id: payload.my_rank.id,
+          playerName: payload.my_rank.player_name,
+          clearSeconds: payload.my_rank.clear_seconds,
+          stars: payload.my_rank.stars,
+          createdAt: payload.my_rank.created_at,
+          rank: payload.my_rank.rank,
+          totalEntries: payload.my_rank.total_entries,
+        }
+      : null;
+
+    leaderboardCache.set(levelDbId, entries);
+    myRankCache.set(levelDbId, myRank);
+    return { entries, myRank };
+  })().finally(() => {
+    inFlightLevelLeaderboard.delete(levelDbId);
+  });
+
+  inFlightLevelLeaderboard.set(levelDbId, task);
+  return task;
 }
 
 export async function fetchLevelLeaderboard(
@@ -754,48 +786,67 @@ export async function submitCommunityClear(params: {
   if (params.playerName && params.playerName.trim().length >= 2) {
     savePlayerNickname(params.playerName);
   }
-  try {
-    const { data, error } = await getSupabase().rpc('submit_community_clear', {
-      p_level_id: params.levelDbId,
-      p_client_id: clientId,
-      p_player_name: params.playerName?.trim() || null,
-      p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
-      p_hints_used: params.hintsUsed,
-      p_solution_hash: params.solutionHash,
-      p_increment_clear: params.incrementClear ?? true,
-    });
+  leaderboardCache.delete(params.levelDbId);
+  myRankCache.delete(params.levelDbId);
 
-    if (error) {
-      throw new Error(error.message);
+  const task = (async () => {
+    try {
+      const { data, error } = await getSupabase().rpc('submit_community_clear', {
+        p_level_id: params.levelDbId,
+        p_client_id: clientId,
+        p_player_name: params.playerName?.trim() || null,
+        p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
+        p_hints_used: params.hintsUsed,
+        p_solution_hash: params.solutionHash,
+        p_increment_clear: params.incrementClear ?? true,
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const res = data as { stars: 0 | 1 | 2 | 3; posted_to_leaderboard: boolean };
+      vaultFeedCache.clear();
+      leaderboardCache.delete(params.levelDbId);
+      myRankCache.delete(params.levelDbId);
+      return {
+        stars: res.stars,
+        postedToLeaderboard: res.posted_to_leaderboard,
+      };
+    } catch (err) {
+      // Queue clear locally if offline so it syncs automatically when back online!
+      const existing = readPendingClears().filter(
+        (q) => q.levelDbId !== params.levelDbId
+      );
+      existing.push({
+        levelDbId: params.levelDbId,
+        playerName: params.playerName,
+        clearSeconds: params.clearSeconds,
+        hintsUsed: params.hintsUsed,
+        solutionHash: params.solutionHash,
+      });
+      writePendingClears(existing);
+      throw err;
     }
+  })().finally(() => {
+    inFlightCommunitySubmits.delete(params.levelDbId);
+  });
 
-    const res = data as { stars: 0 | 1 | 2 | 3; posted_to_leaderboard: boolean };
-    vaultFeedCache.clear();
-    leaderboardCache.delete(params.levelDbId);
-    return {
-      stars: res.stars,
-      postedToLeaderboard: res.posted_to_leaderboard,
-    };
-  } catch (err) {
-    // Queue clear locally if offline so it syncs automatically when back online!
-    const existing = readPendingClears().filter(
-      (q) => q.levelDbId !== params.levelDbId
-    );
-    existing.push({
-      levelDbId: params.levelDbId,
-      playerName: params.playerName,
-      clearSeconds: params.clearSeconds,
-      hintsUsed: params.hintsUsed,
-      solutionHash: params.solutionHash,
-    });
-    writePendingClears(existing);
-    throw err;
-  }
+  inFlightCommunitySubmits.set(params.levelDbId, task);
+  return task;
 }
 
 const PENDING_DAILY_CLEARS_KEY = 'eligram_pending_daily_clears_v1';
 const dailyLeaderboardCache = new Map<string, LeaderboardEntry[]>();
 const myDailyRankCache = new Map<string, PersonalLeaderboardRank | null>();
+const inFlightDailyLeaderboard = new Map<
+  string,
+  Promise<{ entries: LeaderboardEntry[]; myRank: PersonalLeaderboardRank | null }>
+>();
+const inFlightDailySubmits = new Map<
+  string,
+  Promise<{ stars: 1 | 2 | 3; postedToLeaderboard: boolean }>
+>();
 
 interface PendingDailyClear {
   dailyDate: string;
@@ -868,51 +919,66 @@ export async function fetchDailyLeaderboardWithRank(dailyDate: string): Promise<
   entries: LeaderboardEntry[];
   myRank: PersonalLeaderboardRank | null;
 }> {
-  const clientId = getClientFingerprint();
-  const { data, error } = await getSupabase().rpc(
-    'get_daily_leaderboard_with_my_rank',
-    {
-      p_daily_date: dailyDate,
-      p_client_id: clientId,
-    }
-  );
-  if (error) {
-    throw new Error(error.message);
-  }
-  const payload = (data ?? { entries: [], my_rank: null }) as {
-    entries: {
-      id: number;
-      player_name: string;
-      clear_seconds: number;
-      stars: 1 | 2 | 3;
-      created_at: string;
-      is_me: boolean;
-    }[];
-    my_rank: RawPersonalRank | null;
-  };
-  const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
-    id: row.id,
-    playerName: row.player_name,
-    clearSeconds: row.clear_seconds,
-    stars: row.stars,
-    createdAt: row.created_at,
-    isMe: !!row.is_me,
-  }));
-  const myRank: PersonalLeaderboardRank | null = payload.my_rank
-    ? {
-        id: payload.my_rank.id,
-        playerName: payload.my_rank.player_name,
-        clearSeconds: payload.my_rank.clear_seconds,
-        stars: payload.my_rank.stars,
-        createdAt: payload.my_rank.created_at,
-        rank: payload.my_rank.rank,
-        totalEntries: payload.my_rank.total_entries,
-      }
-    : null;
+  const existing = inFlightDailyLeaderboard.get(dailyDate);
+  if (existing) return existing;
 
-  dailyLeaderboardCache.set(dailyDate, entries);
-  myDailyRankCache.set(dailyDate, myRank);
-  return { entries, myRank };
+  const task = (async () => {
+    const pendingSubmit = inFlightDailySubmits.get(dailyDate);
+    if (pendingSubmit) {
+      await pendingSubmit.catch(() => {});
+    }
+
+    const clientId = getClientFingerprint();
+    const { data, error } = await getSupabase().rpc(
+      'get_daily_leaderboard_with_my_rank',
+      {
+        p_daily_date: dailyDate,
+        p_client_id: clientId,
+      }
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    const payload = (data ?? { entries: [], my_rank: null }) as {
+      entries: {
+        id: number;
+        player_name: string;
+        clear_seconds: number;
+        stars: 1 | 2 | 3;
+        created_at: string;
+        is_me: boolean;
+      }[];
+      my_rank: RawPersonalRank | null;
+    };
+    const entries: LeaderboardEntry[] = (payload.entries ?? []).map((row) => ({
+      id: row.id,
+      playerName: row.player_name,
+      clearSeconds: row.clear_seconds,
+      stars: row.stars,
+      createdAt: row.created_at,
+      isMe: !!row.is_me,
+    }));
+    const myRank: PersonalLeaderboardRank | null = payload.my_rank
+      ? {
+          id: payload.my_rank.id,
+          playerName: payload.my_rank.player_name,
+          clearSeconds: payload.my_rank.clear_seconds,
+          stars: payload.my_rank.stars,
+          createdAt: payload.my_rank.created_at,
+          rank: payload.my_rank.rank,
+          totalEntries: payload.my_rank.total_entries,
+        }
+      : null;
+
+    dailyLeaderboardCache.set(dailyDate, entries);
+    myDailyRankCache.set(dailyDate, myRank);
+    return { entries, myRank };
+  })().finally(() => {
+    inFlightDailyLeaderboard.delete(dailyDate);
+  });
+
+  inFlightDailyLeaderboard.set(dailyDate, task);
+  return task;
 }
 
 export async function submitDailyClear(params: {
@@ -927,48 +993,59 @@ export async function submitDailyClear(params: {
   if (params.playerName && params.playerName.trim().length >= 2) {
     savePlayerNickname(params.playerName);
   }
-  try {
-    const { data, error } = await getSupabase().rpc('submit_daily_clear', {
-      p_daily_date: params.dailyDate,
-      p_client_id: clientId,
-      p_player_name: params.playerName?.trim() || null,
-      p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
-      p_hints_used: params.hintsUsed,
-      p_par_seconds: Math.max(30, Math.round(params.parSeconds)),
-      p_solution_hash: params.solutionHash,
-    });
-    if (error) {
-      throw new Error(error.message);
-    }
-    const res = data as { stars: 1 | 2 | 3; posted_to_leaderboard: boolean };
-    dailyLeaderboardCache.delete(params.dailyDate);
-    return {
-      stars: res.stars,
-      postedToLeaderboard: res.posted_to_leaderboard,
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    const isValidationErr =
-      msg.includes('already taken') ||
-      msg.includes('username') ||
-      msg.includes('Future daily') ||
-      msg.includes('Solution hash');
-    if (!isValidationErr) {
-      const existing = readPendingDailyClears().filter(
-        (q) => q.dailyDate !== params.dailyDate
-      );
-      existing.push({
-        dailyDate: params.dailyDate,
-        playerName: params.playerName,
-        clearSeconds: params.clearSeconds,
-        hintsUsed: params.hintsUsed,
-        parSeconds: params.parSeconds,
-        solutionHash: params.solutionHash,
+  dailyLeaderboardCache.delete(params.dailyDate);
+  myDailyRankCache.delete(params.dailyDate);
+
+  const task = (async () => {
+    try {
+      const { data, error } = await getSupabase().rpc('submit_daily_clear', {
+        p_daily_date: params.dailyDate,
+        p_client_id: clientId,
+        p_player_name: params.playerName?.trim() || null,
+        p_clear_seconds: Math.max(1, Math.round(params.clearSeconds)),
+        p_hints_used: params.hintsUsed,
+        p_par_seconds: Math.max(30, Math.round(params.parSeconds)),
+        p_solution_hash: params.solutionHash,
       });
-      writePendingDailyClears(existing);
+      if (error) {
+        throw new Error(error.message);
+      }
+      const res = data as { stars: 1 | 2 | 3; posted_to_leaderboard: boolean };
+      dailyLeaderboardCache.delete(params.dailyDate);
+      myDailyRankCache.delete(params.dailyDate);
+      return {
+        stars: res.stars,
+        postedToLeaderboard: res.posted_to_leaderboard,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isValidationErr =
+        msg.includes('already taken') ||
+        msg.includes('username') ||
+        msg.includes('Future daily') ||
+        msg.includes('Solution hash');
+      if (!isValidationErr) {
+        const existing = readPendingDailyClears().filter(
+          (q) => q.dailyDate !== params.dailyDate
+        );
+        existing.push({
+          dailyDate: params.dailyDate,
+          playerName: params.playerName,
+          clearSeconds: params.clearSeconds,
+          hintsUsed: params.hintsUsed,
+          parSeconds: params.parSeconds,
+          solutionHash: params.solutionHash,
+        });
+        writePendingDailyClears(existing);
+      }
+      throw err;
     }
-    throw err;
-  }
+  })().finally(() => {
+    inFlightDailySubmits.delete(params.dailyDate);
+  });
+
+  inFlightDailySubmits.set(params.dailyDate, task);
+  return task;
 }
 
 export async function toggleCommunityLike(

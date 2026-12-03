@@ -186,6 +186,20 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     expect(byCell.get(1)).toBe(1);
     expect(byCell.get(2)).toBe(2);
     expect(byCell.get(4)).toBe(2);
+
+    // Rotated valid cyclic placement [x, 1, 1, 1, x, 1] (3 at 1..3, 1 at 5)
+    // must ALSO satisfy ↻ 1 3 without depending on canonical index 0!
+    const rotatedValid = new Uint8Array([2, 1, 1, 1, 2, 1]);
+    const rotCheck = propagateLineExact(rotatedValid, {
+      id: 'torus_rot_test',
+      axis: 'row',
+      label: 'Row 1',
+      coordIndex: 0,
+      cells: [0, 1, 2, 3, 4, 5],
+      cyclic: true,
+      tokens,
+    });
+    expect(rotCheck.contradiction).toBe(false);
   });
 
   it('rescues an ambiguous 2x2 switching-component custom pixel art with zero pixel edits', () => {

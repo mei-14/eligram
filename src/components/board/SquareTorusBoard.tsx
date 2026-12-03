@@ -25,8 +25,9 @@ interface SquareTorusBoardProps {
   hintFocusLines: Set<string>;
   hintFocusCages: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  lockedCells?: ReadonlySet<number>;
   cancelDragToken?: number;
-  onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
+  onApplyCells: (updates: { cell: number; state: CellVal }[]) => boolean | void;
   onToggleClueStrike: (lineId: string) => void;
   onFillCageRemainder?: (cage: CageConstraint) => void;
 }
@@ -51,6 +52,7 @@ interface SquareCellProps {
   hintPrev: 1 | 2 | undefined;
   isThreat: boolean;
   isViol: boolean;
+  isLocked: boolean;
 }
 
 const SquareCell = React.memo<SquareCellProps>(
@@ -67,12 +69,13 @@ const SquareCell = React.memo<SquareCellProps>(
     hintPrev,
     isThreat,
     isViol,
+    isLocked,
   }) => (
     <g
       data-vr={vr}
       data-vc={vc}
       opacity={isGhost ? 0.34 : 1}
-      className="cursor-pointer"
+      className={isLocked ? 'cursor-default' : 'cursor-pointer'}
     >
       <rect
         x={x}
@@ -86,11 +89,19 @@ const SquareCell = React.memo<SquareCellProps>(
               : 'var(--ink-primary)'
             : isViol
             ? 'var(--accent-warm)'
+            : val === 2 && isLocked
+            ? 'var(--accent-warm)'
             : inCrosshair
             ? 'var(--paper-elevated)'
             : 'var(--paper-surface)'
         }
-        fillOpacity={val !== 1 && isViol ? 0.2 : 1}
+        fillOpacity={
+          val !== 1 && isViol
+            ? 0.2
+            : val === 2 && isLocked
+            ? 0.08
+            : 1
+        }
         stroke={isViol ? 'var(--accent-warm)' : 'var(--paper-grid-minor)'}
         strokeWidth={isViol ? 2 : 1}
       />
@@ -104,8 +115,14 @@ const SquareCell = React.memo<SquareCellProps>(
           }`}
           fill="none"
           pointerEvents="none"
-          stroke={whatIfLayer ? 'var(--accent-primary)' : 'var(--ink-muted)'}
-          strokeWidth={S < 24 ? 1.7 : 2.1}
+          stroke={
+            isLocked
+              ? 'var(--accent-warm)'
+              : whatIfLayer
+              ? 'var(--accent-primary)'
+              : 'var(--ink-muted)'
+          }
+          strokeWidth={isLocked ? (S < 24 ? 2 : 2.4) : S < 24 ? 1.7 : 2.1}
           strokeLinecap="round"
         />
       )}
@@ -207,6 +224,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   hintFocusLines,
   hintFocusCages,
   hintPreviewCells,
+  lockedCells,
   cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
@@ -228,6 +246,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   } | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const lastPenTimeRef = useRef<number>(-10000);
 
   const dragRef = useRef<{
     active: boolean;
@@ -344,6 +363,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     W,
     H,
     panOffset,
+    lockedCells,
     onApplyCells,
   });
   strokeCtxRef.current = {
@@ -353,6 +373,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     W,
     H,
     panOffset,
+    lockedCells,
     onApplyCells,
   };
 
@@ -451,12 +472,30 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const ctx = strokeCtxRef.current;
     if (ctx.panMode) return;
+    if (e.pointerType === 'pen') {
+      lastPenTimeRef.current = performance.now();
+    }
+    if (dragRef.current?.active) return;
+    if (e.pointerType === 'touch') {
+      if (performance.now() - lastPenTimeRef.current < 1500) return;
+      if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+    }
     const targetEl = e.target as Element | null;
     if (targetEl?.closest('[data-clue-hit], [data-cage-pill]')) return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
     const hit = clientToGridCoord(e.clientX, e.clientY);
     if (!hit || !hit.inBounds) return;
+
+    const { rawVR: vr, rawVC: vc } = hit;
+    const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
+    const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
+    const idx = r * ctx.W + c;
+    setHoverRC({ vr, vc, r, c });
+    if (ctx.lockedCells?.has(idx)) {
+      e.preventDefault();
+      return;
+    }
 
     e.preventDefault();
     try {
@@ -465,21 +504,11 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       // Ignore if synthetic pointer cannot be captured
     }
 
-    const { rawVR: vr, rawVC: vc } = hit;
-    const r = (((vr + ctx.panOffset.r) % ctx.H) + ctx.H) % ctx.H;
-    const c = (((vc + ctx.panOffset.c) % ctx.W) + ctx.W) % ctx.W;
-    const idx = r * ctx.W + c;
     const originState = (ctx.cells[idx] ?? 0) as CellVal;
     const effectiveTool: 1 | 2 =
-      e.pointerType === 'mouse' && e.button === 2
-        ? ctx.activeTool === 1
-          ? 2
-          : 1
-        : ctx.activeTool;
+      e.pointerType === 'mouse' && e.button === 2 ? 2 : ctx.activeTool;
     const targetState: CellVal =
       originState === effectiveTool ? 0 : effectiveTool;
-
-    setHoverRC({ vr, vc, r, c });
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -492,13 +521,20 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
       lockedAxis: 'none',
       visited: new Set([idx]),
     };
-    ctx.onApplyCells([{ cell: idx, state: targetState }]);
+    const keepGoing = ctx.onApplyCells([{ cell: idx, state: targetState }]);
+    if (keepGoing === false) {
+      endStroke(e);
+      return;
+    }
     setDragRuler({ count: 1, x: e.clientX, y: e.clientY });
   };
 
   const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const ctx = strokeCtxRef.current;
     if (ctx.panMode) return;
+    if (e.pointerType === 'pen') {
+      lastPenTimeRef.current = performance.now();
+    }
 
     const st = dragRef.current;
     if (!st || !st.active) {
@@ -578,6 +614,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
         const idx = toIdx(interpVR, interpVC);
         if (!st.visited.has(idx)) {
           st.visited.add(idx);
+          if (ctx.lockedCells?.has(idx)) continue;
           const curVal = (ctx.cells[idx] ?? 0) as CellVal;
           if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
             updates.push({ cell: idx, state: st.targetState });
@@ -590,7 +627,11 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     }
 
     if (updates.length > 0) {
-      ctx.onApplyCells(updates);
+      const keepGoing = ctx.onApplyCells(updates);
+      if (keepGoing === false) {
+        endStroke(e);
+        return;
+      }
     }
     if (dragRef.current?.active) {
       setDragRuler({
@@ -1010,6 +1051,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
             const isThreat =
               assistProfile !== 'pure' && val === 0 && threatsSet.has(idx);
             const isViol = violationSet.has(idx);
+            const isLocked = !!lockedCells?.has(idx);
 
             return (
               <SquareCell
@@ -1026,6 +1068,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                 hintPrev={hintPrev}
                 isThreat={isThreat}
                 isViol={isViol}
+                isLocked={isLocked}
               />
             );
           });

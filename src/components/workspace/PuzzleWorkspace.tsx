@@ -207,6 +207,13 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       initialProgress.cells.length === level.cellCount
         ? [...initialProgress.cells]
         : Array(level.cellCount).fill(0);
+    if (level.unlimitedMeta && unlimitedMistakeCells.length > 0) {
+      for (const mIdx of unlimitedMistakeCells) {
+        if (mIdx >= 0 && mIdx < startCells.length) {
+          startCells[mIdx] = 2;
+        }
+      }
+    }
     return {
       cells: startCells,
       autoLocked: deriveInitialAutoLocks(level, startCells),
@@ -273,6 +280,10 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
   const mistakeLockedRef = useRef<Set<number>>(
     new Set(unlimitedMistakeCells)
   );
+  const [mistakeLockedCells, setMistakeLockedCells] = useState<ReadonlySet<number>>(
+    () => new Set(unlimitedMistakeCells)
+  );
+  const lastMistakeTimeRef = useRef<number>(-10000);
   const [cancelDragToken, setCancelDragToken] = useState<number>(0);
   const [mistakeNotice, setMistakeNotice] = useState<string>('');
   const [completedRunScore, setCompletedRunScore] = useState<number | null>(
@@ -397,6 +408,20 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       initialProgress?.cells && initialProgress.cells.length === level.cellCount
         ? [...initialProgress.cells]
         : Array(level.cellCount).fill(0);
+    const nextMistakeSet = new Set(
+      level.unlimitedMeta ? unlimitedMistakeCells : []
+    );
+    for (const mIdx of nextMistakeSet) {
+      if (mIdx >= 0 && mIdx < startCells.length) {
+        startCells[mIdx] = 2;
+      }
+    }
+    mistakeLockedRef.current = nextMistakeSet;
+    setMistakeLockedCells(new Set(nextMistakeSet));
+    heartsLeftRef.current = unlimitedHearts;
+    setHeartsLeft(unlimitedHearts);
+    setMistakeNotice('');
+    setCompletedRunScore(null);
     const freshHistory: BoardHistory = {
       cells: startCells,
       autoLocked: deriveInitialAutoLocks(level, startCells),
@@ -782,8 +807,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       return;
     }
     const prevSnap = h.past[h.past.length - 1];
+    const restoredCells = [...prevSnap.cells];
+    if (mistakeLockedRef.current.size > 0) {
+      for (const mIdx of mistakeLockedRef.current) {
+        if (mIdx >= 0 && mIdx < restoredCells.length) {
+          restoredCells[mIdx] = 2;
+        }
+      }
+    }
     const nextHist: BoardHistory = {
-      cells: prevSnap.cells,
+      cells: restoredCells,
       autoLocked: new Set(prevSnap.autoLocked),
       past: h.past.slice(0, -1),
       future: [
@@ -801,8 +834,16 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
     const h = historyRef.current;
     if (h.future.length === 0) return;
     const nxtSnap = h.future[h.future.length - 1];
+    const restoredCells = [...nxtSnap.cells];
+    if (mistakeLockedRef.current.size > 0) {
+      for (const mIdx of mistakeLockedRef.current) {
+        if (mIdx >= 0 && mIdx < restoredCells.length) {
+          restoredCells[mIdx] = 2;
+        }
+      }
+    }
     const nextHist: BoardHistory = {
-      cells: nxtSnap.cells,
+      cells: restoredCells,
       autoLocked: new Set(nxtSnap.autoLocked),
       past: [
         ...h.past,
@@ -1086,9 +1127,19 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
           state === 1 &&
           unlSolution[cell] === 0
         ) {
+          const nowMs = performance.now();
+          // 450ms multi-event shield so queued high-Hz pointer/palm events never burn multiple hearts at once
+          if (nowMs - lastMistakeTimeRef.current < 450) {
+            setCancelDragToken((t) => t + 1);
+            hitMistake = true;
+            break;
+          }
+          lastMistakeTimeRef.current = nowMs;
+
           next[cell] = 2;
           nextAutoLocked.delete(cell);
           mistakeLockedRef.current.add(cell);
+          setMistakeLockedCells(new Set(mistakeLockedRef.current));
           changed = true;
           hitMistake = true;
 
@@ -1128,22 +1179,24 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
 
           if (dualExcl) {
             const partner = cell < dualN ? cell + dualN : cell - dualN;
-            if (state === 1) {
-              if (next[partner] === 0 || next[partner] === 1) {
-                next[partner] = 2;
-                nextAutoLocked.add(partner);
-              }
-            } else if (prevState === 1) {
-              if (next[partner] === 2 && nextAutoLocked.has(partner)) {
-                next[partner] = 0;
-                nextAutoLocked.delete(partner);
+            if (!isUnlimitedMode || !mistakeLockedRef.current.has(partner)) {
+              if (state === 1) {
+                if (next[partner] === 0 || next[partner] === 1) {
+                  next[partner] = 2;
+                  nextAutoLocked.add(partner);
+                }
+              } else if (prevState === 1) {
+                if (next[partner] === 2 && nextAutoLocked.has(partner)) {
+                  next[partner] = 0;
+                  nextAutoLocked.delete(partner);
+                }
               }
             }
           }
         }
       }
 
-      if (!changed) return;
+      if (!changed) return !hitMistake;
 
       if (level.communityMeta && !playRecordedRef.current) {
         playRecordedRef.current = true;
@@ -1190,17 +1243,26 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
         }
       }
 
-      const pastSnapshots = [
-        ...h.past.slice(-120),
-        { cells: prev, autoLocked: Array.from(h.autoLocked) },
-      ];
-      // Ensure locked mistake crosses can never be undone to refund/hide a lost heart
+      let pastSnapshots = h.past.slice(-120).map((snap) => {
+        if (!hitMistake) return snap;
+        const copy = [...snap.cells];
+        for (const mIdx of mistakeLockedRef.current) {
+          copy[mIdx] = 2;
+        }
+        return { cells: copy, autoLocked: snap.autoLocked };
+      });
+      const prevForHistory = [...prev];
       if (hitMistake) {
         for (const mIdx of mistakeLockedRef.current) {
-          for (const snap of pastSnapshots) {
-            snap.cells[mIdx] = 2;
-          }
+          prevForHistory[mIdx] = 2;
         }
+      }
+      const hasUndoableDelta = prevForHistory.some((v, idx) => v !== next[idx]);
+      if (hasUndoableDelta) {
+        pastSnapshots = [
+          ...pastSnapshots,
+          { cells: prevForHistory, autoLocked: Array.from(h.autoLocked) },
+        ];
       }
 
       const nextHist: BoardHistory = {
@@ -1253,6 +1315,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
       }
 
       void checkSolutionAndComplete(next);
+      return !hitMistake;
     },
     [
       assistProfile,
@@ -1951,6 +2014,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               hintFocusLines={hintFocusLines}
               hintFocusCages={hintFocusCages}
               hintPreviewCells={hintPreviewCells}
+              lockedCells={isUnlimitedMode ? mistakeLockedCells : undefined}
               cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}
@@ -1973,6 +2037,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               viewportHeight={stageViewport.h}
               hintFocusLines={hintFocusLines}
               hintPreviewCells={hintPreviewCells}
+              lockedCells={isUnlimitedMode ? mistakeLockedCells : undefined}
               cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}
@@ -1993,6 +2058,7 @@ export const PuzzleWorkspace: React.FC<PuzzleWorkspaceProps> = ({
               viewportHeight={stageViewport.h}
               hintFocusLines={hintFocusLines}
               hintPreviewCells={hintPreviewCells}
+              lockedCells={isUnlimitedMode ? mistakeLockedCells : undefined}
               cancelDragToken={cancelDragToken}
               onApplyCells={handleApplyCells}
               onToggleClueStrike={toggleClueStrike}

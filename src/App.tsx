@@ -243,16 +243,32 @@ export const App: React.FC = () => {
       void loadCommunityVault();
       void loadCustomMemoryStudio();
       void loadSaveSyncModal();
+      const todayUtc = getTodayUtcDateString();
+      if (!dailyLevelCacheRef.current.has(todayUtc)) {
+        import('./engine/workerClient')
+          .then(({ requestGeneratedPuzzle }) =>
+            requestGeneratedPuzzle({ kind: 'daily', dailyDate: todayUtc })
+          )
+          .then((res) => {
+            dailyLevelCacheRef.current.set(todayUtc, res.level);
+          })
+          .catch(() => {});
+      }
       import('./services/communityService')
-        .then((m) => m.warmCommunityVaultCache())
+        .then((m) => {
+          m.warmCommunityVaultCache();
+          m.warmDailyLeaderboardCache(todayUtc);
+        })
         .catch(() => {});
     };
     const onReconnect = () => {
       void pullAndMergeCloudSave();
+      const todayUtc = getTodayUtcDateString();
       import('./services/communityService')
         .then((m) => {
           void m.flushPendingCommunityClears().catch(() => {});
           m.warmCommunityVaultCache();
+          m.warmDailyLeaderboardCache(todayUtc);
         })
         .catch(() => {});
     };
@@ -450,12 +466,26 @@ export const App: React.FC = () => {
           };
         }
         if (!prev.activeUnlimitedSession) return prev;
+        const curProg = prev.activeUnlimitedSession.progress;
+        const updatedCells =
+          curProg.cells.length > 0 ? [...curProg.cells] : [];
+        if (updatedCells.length > 0) {
+          for (const mIdx of mistakeCells) {
+            if (mIdx >= 0 && mIdx < updatedCells.length) {
+              updatedCells[mIdx] = 2;
+            }
+          }
+        }
         return {
           ...prev,
           activeUnlimitedSession: {
             ...prev.activeUnlimitedSession,
             heartsLeft: remainingHearts,
             mistakeCells,
+            progress:
+              updatedCells.length > 0
+                ? { ...curProg, cells: updatedCells }
+                : curProg,
           },
         };
       });
@@ -466,6 +496,11 @@ export const App: React.FC = () => {
   const handlePlayDaily = useCallback(
     async (mode: 'play' | 'view' | 'replay') => {
       const todayUtc = getTodayUtcDateString();
+      // Warm daily leaderboard in parallel so View & Rank opens with 0ms wait
+      void import('./services/communityService')
+        .then((m) => m.fetchDailyLeaderboardWithRank(todayUtc))
+        .catch(() => {});
+
       const cached = dailyLevelCacheRef.current.get(todayUtc);
       if (cached) {
         setScreen({
@@ -966,6 +1001,11 @@ export const App: React.FC = () => {
         ? saveState.dailyHistory?.[dailyDate]
         : undefined;
 
+      const activeUnl =
+        !isDaily && saveState.activeUnlimitedSession?.level.id === genLevel.id
+          ? saveState.activeUnlimitedSession
+          : undefined;
+
       const initProg: LevelProgress | undefined = isDaily
         ? saveState.progressByLevel[genLevel.id] ??
           (dailyHistEntry
@@ -982,9 +1022,7 @@ export const App: React.FC = () => {
                 unlockedReveal: genLevel.reveal,
               }
             : undefined)
-        : saveState.activeUnlimitedSession?.level.id === genLevel.id
-        ? saveState.activeUnlimitedSession.progress
-        : undefined;
+        : activeUnl?.progress;
 
       const liveDailyStreak = dailyDate
         ? computeDailyStreaks(saveState.dailyHistory, dailyDate).currentStreak
@@ -1000,10 +1038,12 @@ export const App: React.FC = () => {
             alreadyCleared={!!dailyHistEntry}
             autoOpenReveal={!!screen.autoOpenReveal}
             dailyStreak={liveDailyStreak}
-            unlimitedHearts={screen.unlimitedHearts ?? 3}
-            unlimitedRunScore={screen.unlimitedRunScore ?? 0}
+            unlimitedHearts={activeUnl?.heartsLeft ?? screen.unlimitedHearts ?? 3}
+            unlimitedRunScore={activeUnl?.runScore ?? screen.unlimitedRunScore ?? 0}
             unlimitedBestStreak={saveState.unlimitedBestStreak ?? 0}
-            unlimitedMistakeCells={screen.unlimitedMistakeCells ?? []}
+            unlimitedMistakeCells={
+              activeUnl?.mistakeCells ?? screen.unlimitedMistakeCells ?? []
+            }
             assistProfile={saveState.assistProfile}
             seenTutorials={saveState.seenTutorials ?? []}
             closeLabel="Scrapbook Hub"

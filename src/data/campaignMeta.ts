@@ -75,6 +75,7 @@ export const PRECOMPUTED_CAMPAIGN_META: Record<string, PrecomputedCampaignEntry>
     difficulty: { maxTier: 4, label: 'Expert' },
     cages: [
       { id: 'ch3_wave_cg_0', cells: [30, 20], operator: 'eq', value: 0, colorIndex: 0 },
+      { id: 'ch3_wave_cg_1', cells: [17, 27], operator: 'eq', value: 0, colorIndex: 1 },
     ],
   },
   ch3_comet: {
@@ -92,7 +93,12 @@ export const PRECOMPUTED_CAMPAIGN_META: Record<string, PrecomputedCampaignEntry>
       { id: 'ch3_galaxy_cg_1', cells: [29, 17, 41], operator: 'eq', value: 1, colorIndex: 1 },
     ],
   },
-  ch3_aurora: { difficulty: { maxTier: 5, label: 'Grandmaster' } },
+  ch3_aurora: {
+    difficulty: { maxTier: 5, label: 'Grandmaster' },
+    cages: [
+      { id: 'ch3_aurora_cg_0', cells: [25, 13, 37], operator: 'eq', value: 2, colorIndex: 0 },
+    ],
+  },
 
   // Chapter 4 (12)
   ch4_lantern: {

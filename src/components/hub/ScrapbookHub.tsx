@@ -480,7 +480,7 @@ export const ScrapbookHub: React.FC<ScrapbookHubProps> = ({
                       className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-[var(--paper-border)] text-xs font-bold hover:bg-[var(--paper-elevated)] disabled:opacity-50 transition"
                     >
                       <Eye className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      View & Rank
+                      {generatingArena === 'daily' ? 'Opening...' : 'View & Rank'}
                     </button>
                     <button
                       onClick={() => onPlayDaily('replay')}

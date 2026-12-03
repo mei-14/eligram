@@ -23,8 +23,9 @@ interface HexBoardProps {
   viewportHeight?: number;
   hintFocusLines: Set<string>;
   hintPreviewCells: Map<number, 1 | 2>;
+  lockedCells?: ReadonlySet<number>;
   cancelDragToken?: number;
-  onApplyCells: (updates: { cell: number; state: CellVal }[]) => void;
+  onApplyCells: (updates: { cell: number; state: CellVal }[]) => boolean | void;
   onToggleClueStrike: (lineId: string) => void;
 }
 
@@ -58,6 +59,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   viewportHeight,
   hintFocusLines,
   hintPreviewCells,
+  lockedCells,
   cancelDragToken,
   onApplyCells,
   onToggleClueStrike,
@@ -70,6 +72,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   const [focusIdx, setFocusIdx] = useState<number>(Math.floor(graph.cellCount / 2));
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const lastPenTimeRef = useRef<number>(-10000);
 
   const dragRef = useRef<{
     active: boolean;
@@ -382,6 +385,14 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
 
   const handleSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (panMode) return;
+    if (e.pointerType === 'pen') {
+      lastPenTimeRef.current = performance.now();
+    }
+    if (dragRef.current?.active) return;
+    if (e.pointerType === 'touch') {
+      if (performance.now() - lastPenTimeRef.current < 1500) return;
+      if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+    }
     const targetEl = e.target as Element | null;
     if (targetEl?.closest('[data-clue-hit]')) return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
@@ -391,6 +402,13 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     const nearest = findNearestHex(pt.svgX, pt.svgY);
     if (!nearest || nearest.distSq > (hexR * 1.05) ** 2) return;
 
+    const idx = nearest.cell.index;
+    setFocusIdx(idx);
+    if (lockedCells?.has(idx)) {
+      e.preventDefault();
+      return;
+    }
+
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -398,15 +416,9 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       // Ignore
     }
 
-    const idx = nearest.cell.index;
-    setFocusIdx(idx);
     const originState = (cells[idx] ?? 0) as CellVal;
     const effectiveTool: 1 | 2 =
-      e.pointerType === 'mouse' && e.button === 2
-        ? activeTool === 1
-          ? 2
-          : 1
-        : activeTool;
+      e.pointerType === 'mouse' && e.button === 2 ? 2 : activeTool;
     const targetState: CellVal =
       originState === effectiveTool ? 0 : effectiveTool;
 
@@ -420,11 +432,17 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       lockedAxis: 'none',
       visited: new Set([idx]),
     };
-    onApplyCells([{ cell: idx, state: targetState }]);
+    const keepGoing = onApplyCells([{ cell: idx, state: targetState }]);
+    if (keepGoing === false) {
+      endHexStroke(e);
+    }
   };
 
   const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (panMode) return;
+    if (e.pointerType === 'pen') {
+      lastPenTimeRef.current = performance.now();
+    }
     const st = dragRef.current;
     if (!st || !st.active) {
       const pt = clientToSvgXY(e.clientX, e.clientY);
@@ -488,6 +506,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
           const cellIdx = axisLine.cells[p];
           if (!st.visited.has(cellIdx)) {
             st.visited.add(cellIdx);
+            if (lockedCells?.has(cellIdx)) continue;
             const curVal = (cells[cellIdx] ?? 0) as CellVal;
             if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
               updates.push({ cell: cellIdx, state: st.targetState });
@@ -496,16 +515,21 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
         }
       } else if (!st.visited.has(targetIdx)) {
         st.visited.add(targetIdx);
-        const curVal = (cells[targetIdx] ?? 0) as CellVal;
-        if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
-          updates.push({ cell: targetIdx, state: st.targetState });
+        if (!lockedCells?.has(targetIdx)) {
+          const curVal = (cells[targetIdx] ?? 0) as CellVal;
+          if (canStrokeModifyCell(curVal, st.originState, st.targetState)) {
+            updates.push({ cell: targetIdx, state: st.targetState });
+          }
         }
       }
       st.lastIdx = targetIdx;
     }
 
     if (updates.length > 0) {
-      onApplyCells(updates);
+      const keepGoing = onApplyCells(updates);
+      if (keepGoing === false) {
+        endHexStroke(e);
+      }
     }
   };
 
@@ -774,12 +798,13 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
           else if (sameQ) beamColor = 'var(--cage-2)';
 
           const hintPrev = hintPreviewCells.get(c.index);
+          const isLocked = !!lockedCells?.has(c.index);
 
           return (
             <g
               key={c.index}
               data-hex-idx={c.index}
-              className="cursor-pointer"
+              className={isLocked ? 'cursor-default' : 'cursor-pointer'}
             >
               <polygon
                 points={c.outerPts}
@@ -788,8 +813,11 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                     ? isTrial
                       ? 'var(--accent-primary)'
                       : 'var(--ink-primary)'
+                    : val === 2 && isLocked
+                    ? 'var(--accent-warm)'
                     : 'var(--paper-surface)'
                 }
+                fillOpacity={val === 2 && isLocked ? 0.08 : 1}
                 stroke={
                   isCenterFocus
                     ? 'var(--accent-primary)'
@@ -811,9 +839,13 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
                   fill="none"
                   pointerEvents="none"
                   stroke={
-                    isTrial ? 'var(--accent-primary)' : 'var(--ink-muted)'
+                    isLocked
+                      ? 'var(--accent-warm)'
+                      : isTrial
+                      ? 'var(--accent-primary)'
+                      : 'var(--ink-muted)'
                   }
-                  strokeWidth={2}
+                  strokeWidth={isLocked ? 2.4 : 2}
                   strokeLinecap="round"
                 />
               )}

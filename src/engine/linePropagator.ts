@@ -460,66 +460,96 @@ export function propagateLineExact(
         anyValid = true;
       }
     } else {
-      // Branch A: slice[0] = 0 (cross)
-      if (slice[0] !== 1) {
-        const subA = slice.slice();
-        subA[0] = 2;
-        if (solveLinearSlice(subA, tokens, loSum, hiSum, canZero, canOne)) {
-          anyValid = true;
-        }
-      }
-      // Branch B: slice[0] = 1 && slice[L-1] = 0
-      if (slice[0] !== 2 && slice[L - 1] !== 1) {
-        const subB = slice.slice();
-        subB[0] = 1;
-        subB[L - 1] = 2;
-        if (solveLinearSlice(subB, tokens, loSum, hiSum, canZero, canOne)) {
-          anyValid = true;
-        }
-      }
-      // Branch C: Seam-wrapping last token (slice[0] = 1 && slice[L-1] = 1)
-      const lastTok = tokens[tokens.length - 1];
-      const innerTokens = tokens.slice(0, tokens.length - 1);
-      const minWrapLen = lastTok.type === 'exact' ? lastTok.length : 2;
-      const maxWrapLen = lastTok.type === 'exact' ? lastTok.length : L - 1;
+      // Test all distinct cyclic rotations of `tokens` around the Torus loop so
+      // deductions never depend on an invisible canonical index-0 starting seam!
+      const M = tokens.length;
+      const seenRotKeys = new Set<string>();
 
-      for (let totalWrap = minWrapLen; totalWrap <= maxWrapLen && totalWrap < L; totalWrap++) {
-        for (let pref = 1; pref < totalWrap; pref++) {
-          const suff = totalWrap - pref;
-          if (pref + 1 + suff + 1 > L + 1) continue;
-          // Check forced prefix [0..pref-1]=1, [pref]=0 and suffix [L-suff..L-1]=1, [L-suff-1]=0
-          let compatible = true;
-          for (let i = 0; i < pref; i++) if (slice[i] === 2) compatible = false;
-          if (slice[pref] === 1) compatible = false;
-          for (let i = L - suff; i < L; i++) if (slice[i] === 2) compatible = false;
-          if (slice[L - suff - 1] === 1) compatible = false;
-          if (!compatible) continue;
+      for (let rot = 0; rot < M; rot++) {
+        const rotTokens =
+          rot === 0
+            ? tokens
+            : [...tokens.slice(rot), ...tokens.slice(0, rot)];
+        const rotKey = rotTokens
+          .map((t) =>
+            t.type === 'exact'
+              ? String(t.length)
+              : t.type === 'mystery_one'
+              ? '?'
+              : '*'
+          )
+          .join(',');
+        if (seenRotKeys.has(rotKey)) continue;
+        seenRotKeys.add(rotKey);
 
-          const midStart = pref + 1;
-          const midEnd = L - suff - 2;
-          const midLen = Math.max(0, midEnd - midStart + 1);
-          const midSlice = slice.slice(midStart, midStart + midLen);
-          const midZero = new Uint8Array(midLen);
-          const midOne = new Uint8Array(midLen);
-
-          if (
-            solveLinearSlice(
-              midSlice,
-              innerTokens,
-              loSum - totalWrap,
-              hiSum - totalWrap,
-              midZero,
-              midOne
-            )
-          ) {
+        // Branch A: slice[0] = 0 (cross), all runs of rotTokens sit inside [1..L-1]
+        if (slice[0] !== 1) {
+          const subA = slice.slice();
+          subA[0] = 2;
+          if (solveLinearSlice(subA, rotTokens, loSum, hiSum, canZero, canOne)) {
             anyValid = true;
-            for (let i = 0; i < pref; i++) canOne[i] = 1;
-            canZero[pref] = 1;
-            for (let i = L - suff; i < L; i++) canOne[i] = 1;
-            canZero[L - suff - 1] = 1;
-            for (let i = 0; i < midLen; i++) {
-              if (midZero[i]) canZero[midStart + i] = 1;
-              if (midOne[i]) canOne[midStart + i] = 1;
+          }
+        }
+        // Branch B: slice[0] = 1 && slice[L-1] = 0 (first run of rotTokens starts at 0)
+        if (slice[0] !== 2 && slice[L - 1] !== 1) {
+          const subB = slice.slice();
+          subB[0] = 1;
+          subB[L - 1] = 2;
+          if (solveLinearSlice(subB, rotTokens, loSum, hiSum, canZero, canOne)) {
+            anyValid = true;
+          }
+        }
+        // Branch C: Seam-wrapping last token of rotTokens (slice[0] = 1 && slice[L-1] = 1)
+        const lastTok = rotTokens[rotTokens.length - 1];
+        const innerTokens = rotTokens.slice(0, rotTokens.length - 1);
+        const minWrapLen = lastTok.type === 'exact' ? lastTok.length : 2;
+        const maxWrapLen = lastTok.type === 'exact' ? lastTok.length : L - 1;
+
+        for (
+          let totalWrap = minWrapLen;
+          totalWrap <= maxWrapLen && totalWrap < L;
+          totalWrap++
+        ) {
+          for (let pref = 1; pref < totalWrap; pref++) {
+            const suff = totalWrap - pref;
+            if (pref + 1 + suff + 1 > L + 1) continue;
+            let compatible = true;
+            for (let i = 0; i < pref; i++) {
+              if (slice[i] === 2) compatible = false;
+            }
+            if (slice[pref] === 1) compatible = false;
+            for (let i = L - suff; i < L; i++) {
+              if (slice[i] === 2) compatible = false;
+            }
+            if (slice[L - suff - 1] === 1) compatible = false;
+            if (!compatible) continue;
+
+            const midStart = pref + 1;
+            const midEnd = L - suff - 2;
+            const midLen = Math.max(0, midEnd - midStart + 1);
+            const midSlice = slice.slice(midStart, midStart + midLen);
+            const midZero = new Uint8Array(midLen);
+            const midOne = new Uint8Array(midLen);
+
+            if (
+              solveLinearSlice(
+                midSlice,
+                innerTokens,
+                loSum - totalWrap,
+                hiSum - totalWrap,
+                midZero,
+                midOne
+              )
+            ) {
+              anyValid = true;
+              for (let i = 0; i < pref; i++) canOne[i] = 1;
+              canZero[pref] = 1;
+              for (let i = L - suff; i < L; i++) canOne[i] = 1;
+              canZero[L - suff - 1] = 1;
+              for (let i = 0; i < midLen; i++) {
+                if (midZero[i]) canZero[midStart + i] = 1;
+                if (midOne[i]) canOne[midStart + i] = 1;
+              }
             }
           }
         }
