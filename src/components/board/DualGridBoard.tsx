@@ -5,6 +5,7 @@ import {
   CellVal,
   EligramLevel,
   LineConstraint,
+  WhatIfLayer,
 } from '../../types/eligram';
 
 interface DualGridBoardProps {
@@ -12,6 +13,7 @@ interface DualGridBoardProps {
   cells: number[];
   assistProfile: AssistProfile;
   telemetry: BoardAssistTelemetry | null;
+  whatIfStack?: WhatIfLayer[];
   manualStrikes: Set<string>;
   activeTool: 1 | 2;
   zoom: number;
@@ -31,6 +33,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   cells,
   assistProfile,
   telemetry,
+  whatIfStack = [],
   manualStrikes,
   activeTool,
   zoom,
@@ -86,6 +89,10 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       (x): x is SVGSVGElement => x !== null
     );
     const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        return;
+      }
       const target = ev.target as Element | null;
       if (target?.closest('[data-clue-hit]')) return;
       const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
@@ -94,6 +101,10 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       }
     };
     const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        return;
+      }
       if (dragRef.current?.active && ev.cancelable) {
         ev.preventDefault();
       }
@@ -126,6 +137,17 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     () => new Set(telemetry?.satisfiedLineIds ?? []),
     [telemetry]
   );
+
+  const trialDiffSet = useMemo(() => {
+    const s = new Set<number>();
+    if (whatIfStack.length > 0) {
+      const snap = whatIfStack[0].snapshotCells;
+      for (let i = 0; i < cells.length; i++) {
+        if (snap[i] !== cells[i] && cells[i] !== 0) s.add(i);
+      }
+    }
+    return s;
+  }, [whatIfStack, cells]);
 
   const canStrokeModifyCell = (
     curVal: CellVal,
@@ -172,7 +194,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
   );
 
   const subGridLayouts = useMemo(() => {
-    const buildFor = (grid: 'A' | 'B') => {
+    const buildFor = (grid: 'A' | 'B', embedSharedRowInGutter: boolean) => {
       const rowAxis = grid === 'A' ? 'dual_row_a' : 'dual_row_b';
       const colAxis = grid === 'A' ? 'dual_col_a' : 'dual_col_b';
       const hasOwnRowClues = level.lines.some((l) => l.axis === rowAxis);
@@ -197,7 +219,11 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
         }
       });
 
-      const leftGutter = hasOwnRowClues ? Math.max(82, maxRowWidthPx + 32) : 16;
+      const leftGutter = hasOwnRowClues
+        ? Math.max(82, maxRowWidthPx + 32)
+        : embedSharedRowInGutter && hasSharedRowSpine
+        ? 46
+        : 16;
       const topGutter = sharedTopGutter;
       const gw = leftGutter + W * S + 10;
       const gh = topGutter + H * S + 10;
@@ -231,6 +257,18 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
           }
           rowLayouts.push({ r, line, slots });
         }
+      } else if (embedSharedRowInGutter && hasSharedRowSpine) {
+        for (let r = 0; r < H; r++) {
+          const shared = lineMap.get(`dual_shared_row:${r}`);
+          if (!shared) continue;
+          const tok = `Σ${shared.totalSum ?? 0}`;
+          const w = Math.max(24, tok.length * 7 + 8);
+          rowLayouts.push({
+            r,
+            line: shared,
+            slots: [{ tok, ti: 0, x: leftGutter - 6 - w, w }],
+          });
+        }
       }
 
       const colLayouts: { c: number; line: LineConstraint; items: string[] }[] = [];
@@ -252,24 +290,60 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
       return { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts };
     };
-    return { A: buildFor('A'), B: buildFor('B') };
-  }, [level.lines, lineMap, W, H, S, sharedTopGutter]);
+    return {
+      side: { A: buildFor('A', false), B: buildFor('B', false) },
+      stacked: { A: buildFor('A', true), B: buildFor('B', true) },
+    };
+  }, [level.lines, lineMap, W, H, S, sharedTopGutter, hasSharedRowSpine]);
+
+  // Automatically choose Side-by-Side vs Vertical-Stacked layout so BOTH grids 100% fit on screen at zoom=1!
+  const { isStackedLayout, fitScale } = useMemo(() => {
+    if (!viewportWidth || !viewportHeight || viewportWidth <= 0 || viewportHeight <= 0) {
+      return { isStackedLayout: false, fitScale: 1 };
+    }
+    const sideA = subGridLayouts.side.A;
+    const sideB = subGridLayouts.side.B;
+    const spineWidthPx = hasSharedRowSpine ? 46 : 0;
+    const sideHorizChrome = 12 + (hasSharedRowSpine ? spineWidthPx + 12 : 0) + 4;
+    const sideVertChrome = 28 + 8 + 22 + 6; // rule pill + gap + grid label + safety
+    const availSideW = Math.max(100, viewportWidth - sideHorizChrome);
+    const availSideH = Math.max(90, viewportHeight - sideVertChrome);
+    const scaleSide = Math.min(
+      1,
+      availSideW / (sideA.gw + sideB.gw),
+      availSideH / Math.max(sideA.gh, sideB.gh)
+    );
+
+    const stackA = subGridLayouts.stacked.A;
+    const stackB = subGridLayouts.stacked.B;
+    const stackVertChrome = 28 + 8 + 22 + 8 + 22 + 8; // rule pill + 2 grid labels + gaps + safety
+    const availStackW = Math.max(100, viewportWidth - 6);
+    const availStackH = Math.max(90, viewportHeight - stackVertChrome);
+    const scaleStack = Math.min(
+      1,
+      availStackW / Math.max(stackA.gw, stackB.gw),
+      availStackH / (stackA.gh + stackB.gh)
+    );
+
+    const preferStacked = scaleStack > scaleSide * 1.06;
+    return {
+      isStackedLayout: preferStacked,
+      fitScale: preferStacked ? scaleStack : scaleSide,
+    };
+  }, [viewportWidth, viewportHeight, subGridLayouts, hasSharedRowSpine]);
+
+  const effectiveScale = fitScale * zoom;
 
   const renderSingleSubGrid = (grid: 'A' | 'B') => {
     const offset = grid === 'A' ? 0 : N;
     const partnerOffset = grid === 'A' ? N : 0;
+    const activeSet = isStackedLayout
+      ? subGridLayouts.stacked
+      : subGridLayouts.side;
     const { leftGutter, topGutter, gw, gh, rowLayouts, colLayouts } =
-      subGridLayouts[grid];
-    const availW = viewportWidth
-      ? Math.max(140, viewportWidth >= 640 ? (viewportWidth - 64) / 2 : viewportWidth - 16)
-      : 0;
-    const availH = viewportHeight ? Math.max(140, viewportHeight - 48) : 0;
-    const fitScale =
-      availW > 0 && availH > 0
-        ? Math.min(1, availW / gw, availH / gh)
-        : 1;
-    const renderGW = Math.max(120, Math.floor(gw * fitScale * zoom));
-    const renderGH = Math.max(120, Math.floor(gh * fitScale * zoom));
+      activeSet[grid];
+    const renderGW = Math.max(80, Math.floor(gw * effectiveScale));
+    const renderGH = Math.max(80, Math.floor(gh * effectiveScale));
     const svgRef = grid === 'A' ? svgARef : svgBRef;
 
     const clientToSubGridRC = (clientX: number, clientY: number) => {
@@ -292,8 +366,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
       }
       if (dragRef.current?.active) return;
       if (e.pointerType === 'touch') {
-        if (performance.now() - lastPenTimeRef.current < 1500) return;
-        if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+        if (performance.now() - lastPenTimeRef.current < 500) return;
       }
       const targetEl = e.target as Element | null;
       if (targetEl?.closest('[data-clue-hit]')) return;
@@ -431,7 +504,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
 
     return (
       <div className="flex flex-col items-center">
-        <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
+        <div className="h-5 mb-0.5 flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
           <span
             className={`px-2 py-0.5 rounded-full ${
               grid === 'A'
@@ -652,6 +725,7 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
               const inCross = hoverRC?.r === r || hoverRC?.c === c;
               const hintPrev = hintPreviewCells.get(idx);
               const isLocked = !!lockedCells?.has(idx);
+              const isTrial = trialDiffSet.has(idx);
 
               return (
                 <g
@@ -698,6 +772,8 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                         stroke={
                           isLocked
                             ? 'var(--accent-warm)'
+                            : isTrial
+                            ? 'var(--accent-primary)'
                             : hasExclusiveRule && pVal === 1
                             ? 'var(--accent-amber)'
                             : 'var(--ink-muted)'
@@ -706,6 +782,16 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
                         strokeLinecap="round"
                       />
                     </g>
+                  )}
+
+                  {isTrial && (
+                    <polygon
+                      points={`${x + S - 8},${y + 1} ${x + S - 1},${y + 1} ${
+                        x + S - 1
+                      },${y + 8}`}
+                      fill="var(--accent-amber)"
+                      pointerEvents="none"
+                    />
                   )}
 
                   {hintPrev && val === 0 && (
@@ -757,29 +843,41 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
     );
   };
 
+  const scaledRowH = S * effectiveScale;
+  const scaledSpineTop =
+    22 + Math.max(0, Math.round(sharedTopGutter * effectiveScale) - 18);
+
   return (
     <div
-      className={`flex flex-col items-center gap-3 select-none ${
-        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+      className={`flex flex-col items-center gap-2 select-none max-w-full ${
+        panMode ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
-      {/* Compact Dual-Grid Rule Pill */}
-      <div className="px-3 py-1 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs text-[var(--ink-muted)] font-mono">
-        {hasExclusiveRule
-          ? '■ in one → auto × in other (can be × in both!)'
-          : 'Rule: Shared A+B Row Sums'}
+      {/* Fixed-Height Single-Line Dual-Grid Rule Pill */}
+      <div className="h-7 px-3 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-[11px] sm:text-xs text-[var(--ink-muted)] font-mono inline-flex items-center whitespace-nowrap max-w-full overflow-hidden">
+        <span className="truncate">
+          {hasExclusiveRule
+            ? '■ in one → auto × in other (can be × in both!)'
+            : 'Rule: Shared A+B Row Sums (Σ)'}
+        </span>
       </div>
 
-      <div className="flex flex-wrap items-start justify-center gap-3">
+      <div
+        className={
+          isStackedLayout
+            ? 'flex flex-col items-center gap-2'
+            : 'flex flex-row flex-nowrap items-start justify-center gap-3'
+        }
+      >
         {renderSingleSubGrid('A')}
 
-        {/* Central Shared Row Sum Spine (if present) */}
-        {hasSharedRowSpine && (
+        {/* Central Shared Row Sum Spine (Side-by-Side layout; Stacked embeds Σ inside SVG left gutter!) */}
+        {hasSharedRowSpine && !isStackedLayout && (
           <div
-            className="flex flex-col items-center"
-            style={{ paddingTop: sharedTopGutter + 4 }}
+            className="flex flex-col items-center shrink-0"
+            style={{ paddingTop: scaledSpineTop }}
           >
-            <span className="text-[11px] font-mono font-bold text-[var(--accent-primary)] mb-1">
+            <span className="h-[18px] flex items-center text-[10px] sm:text-[11px] font-mono font-bold text-[var(--accent-primary)]">
               A+B
             </span>
             {Array.from({ length: H }, (_, r) => {
@@ -795,8 +893,8 @@ const DualGridBoardInner: React.FC<DualGridBoardProps> = ({
               return (
                 <div
                   key={shared.id}
-                  style={{ height: S }}
-                  className={`flex items-center justify-center px-2 font-mono text-xs font-bold rounded ${
+                  style={{ height: scaledRowH }}
+                  className={`flex items-center justify-center px-1.5 font-mono text-[10px] sm:text-xs font-bold rounded ${
                     isPlay
                       ? 'text-[var(--accent-glow)] bg-sky-500/15'
                       : ok

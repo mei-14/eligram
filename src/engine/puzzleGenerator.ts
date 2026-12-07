@@ -317,11 +317,11 @@ function buildStandardCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [6, 7],
+    1: [6, 6],
     2: [8, 9],
     3: [10, 11],
-    4: [12, 13],
-    5: [15, 16],
+    4: [13, 14],
+    5: [18, 20],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -331,6 +331,15 @@ function buildStandardCandidate(
     addSceneAccents: tier >= 4,
     solidGentleAnchor: tier === 1,
   });
+  if (tier === 1) {
+    const anchorC = rng() < 0.5 ? 0 : S - 1;
+    for (let r = 0; r < S; r++) {
+      art.bits[r * S + anchorC] = 1;
+      if (art.colorGrid[r * S + anchorC] === 0) {
+        art.colorGrid[r * S + anchorC] = 2;
+      }
+    }
+  }
   ensureNoZeroSquareLinesWithColor(art.bits, art.colorGrid, S, S, rng);
 
   return {
@@ -373,6 +382,39 @@ function buildHexCandidate(
     gentleAnchor: tier === 1,
   });
 
+  if (tier >= 4) {
+    if (tier === 5) {
+      // Break long solid chord runs on T5 first so openingRatio < 0.08 & avgTokens >= 2.5 (Grandmaster 3-axis crossfire!)
+      const preLines = deriveStandardLines(topology, art.bits);
+      for (const hl of preLines) {
+        const maxAllowedRun = Math.max(2, Math.floor(hl.cells.length * 0.28));
+        let curRun = 0;
+        for (const idx of hl.cells) {
+          if (art.bits[idx] === 1) {
+            curRun++;
+            if (curRun > maxAllowedRun) {
+              art.bits[idx] = 0;
+              art.colorGrid[idx] = 0;
+              curRun = 0;
+            }
+          } else {
+            curRun = 0;
+          }
+        }
+      }
+    }
+    // Eliminate trivial '0' hex lines on T4/T5 so Wave 1 doesn't get free full-line crosses
+    const hexLines = deriveStandardLines(topology, art.bits);
+    for (const hl of hexLines) {
+      const hasFill = hl.cells.some((idx) => art.bits[idx] === 1);
+      if (!hasFill && hl.cells.length > 0) {
+        const pick = hl.cells[Math.floor(rng() * hl.cells.length)];
+        art.bits[pick] = 1;
+        art.colorGrid[pick] = 3;
+      }
+    }
+  }
+
   if (!art.bits.includes(1)) {
     const mid = Math.floor(graph.cellCount / 2);
     art.bits[mid] = 1;
@@ -402,9 +444,9 @@ function buildTorusCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [6, 7],
-    2: [8, 8],
-    3: [9, 10],
+    1: [6, 6],
+    2: [7, 8],
+    3: [8, 9],
     4: [9, 10],
     5: [10, 11],
   };
@@ -435,11 +477,11 @@ function buildSingleIslandCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [5, 6],
+    1: [5, 5],
     2: [6, 7],
     3: [8, 9],
     4: [10, 11],
-    5: [12, 13],
+    5: [13, 14],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -475,8 +517,8 @@ function buildDualCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [5, 6],
-    2: [7, 8],
+    1: [5, 5],
+    2: [6, 7],
     3: [8, 9],
     4: [9, 10],
     5: [11, 12],
@@ -485,7 +527,11 @@ function buildDualCandidate(
   const S = rng() < 0.5 ? sMin : sMax;
   const N = S * S;
   const linkMode: 'exclusive' | 'combined_sum' =
-    tier >= 3 && rng() < 0.45 ? 'combined_sum' : 'exclusive';
+    tier === 5
+      ? 'combined_sum'
+      : tier >= 3 && rng() < 0.45
+      ? 'combined_sum'
+      : 'exclusive';
 
   const art = rasterizeDualBlueprint(S, tier, rng);
 
@@ -519,10 +565,10 @@ function buildFogCagesLevel(
 ): BuiltCandidate | null {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
     1: [6, 6],
-    2: [8, 9],
+    2: [8, 8],
     3: [9, 10],
     4: [11, 12],
-    5: [14, 15],
+    5: [15, 16],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -535,6 +581,15 @@ function buildFogCagesLevel(
     addSceneAccents: tier >= 4,
     solidGentleAnchor: tier === 1,
   });
+  if (tier === 1) {
+    const anchorC = rng() < 0.5 ? 0 : S - 1;
+    for (let r = 0; r < S; r++) {
+      art.bits[r * S + anchorC] = 1;
+      if (art.colorGrid[r * S + anchorC] === 0) {
+        art.colorGrid[r * S + anchorC] = 2;
+      }
+    }
+  }
   const bits = art.bits;
   const colorGrid = art.colorGrid;
   ensureNoZeroSquareLinesWithColor(bits, colorGrid, S, S, rng);
@@ -624,9 +679,9 @@ function buildFogCagesLevel(
   }
   if (!rep.solved) return null;
 
-  // Greedily fog 1..7 lines while preserving 100% zero-guess solvability!
+  // Greedily fog 1..9 lines while preserving 100% zero-guess solvability!
   const targetFogCount =
-    tier === 1 ? 1 : tier === 2 ? 3 : tier === 3 ? 4 : tier === 4 ? 6 : 7;
+    tier === 1 ? 1 : tier === 2 ? 2 : tier === 3 ? 4 : tier === 4 ? 6 : 9;
   const lineOrder = lines.map((_, idx) => idx);
   for (let i = lineOrder.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -1315,12 +1370,17 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
     return a.subjRecency < b.subjRecency;
   };
 
-  const maxRolls =
-    explicitTier !== null || excludedTierSet.size > 0 || avoidHashSet.size > 0
+  const hardMaxRolls =
+    explicitTier !== null || excludedTierSet.size > 0
+      ? 96
+      : avoidHashSet.size > 0
       ? 36
       : 8;
 
-  for (let roll = 0; roll < maxRolls; roll++) {
+  // Per-mode adaptive seedTier offset so narrow single-tier filters converge rapidly
+  const modeTierShift = new Map<GeneratableMode, number>();
+
+  for (let roll = 0; roll < hardMaxRolls; roll++) {
     const token = randomSeedToken();
     const tokenRng = createMulberry32(hashSeedString(`tok:${token}`));
     const mode: GeneratableMode =
@@ -1328,23 +1388,28 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
         ? opts.mode
         : modePool[Math.floor(tokenRng() * modePool.length)];
 
-    let seedTier: UnlimitedDifficultyTier;
-    if (explicitTier !== null) {
-      if (roll % 4 === 2 && explicitTier > 1) {
-        seedTier = (explicitTier - 1) as UnlimitedDifficultyTier;
-      } else if (roll % 4 === 3 && explicitTier < 5) {
-        seedTier = (explicitTier + 1) as UnlimitedDifficultyTier;
-      } else {
-        seedTier = explicitTier;
-      }
-    } else {
-      seedTier = tierPool[Math.floor(tokenRng() * tierPool.length)];
-    }
+    const targetTier: UnlimitedDifficultyTier =
+      explicitTier !== null
+        ? explicitTier
+        : tierPool[Math.floor(tokenRng() * tierPool.length)];
+    const curShift = modeTierShift.get(mode) ?? 0;
+    const seedTier = Math.max(
+      1,
+      Math.min(5, targetTier + curShift)
+    ) as UnlimitedDifficultyTier;
 
     const res = buildUnlimitedFromTriplet(mode, seedTier, token);
     const actualTier = res.level.difficulty.maxTier;
+
+    if (actualTier < targetTier) {
+      modeTierShift.set(mode, Math.min(2, curShift + 1));
+    } else if (actualTier > targetTier) {
+      modeTierShift.set(mode, Math.max(-2, curShift - 1));
+    }
+
     const tierViolated =
-      allowedTiers.length > 0 && excludedTierSet.has(actualTier);
+      (allowedTiers.length > 0 && excludedTierSet.has(actualTier)) ||
+      (explicitTier !== null && actualTier !== explicitTier);
     const tierDist =
       explicitTier !== null
         ? Math.abs(actualTier - explicitTier)
@@ -1355,13 +1420,8 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
     // -1 = completely unplayed subject; 0..N = older..more recent in history
     const subjRecency = avoidSubjectList.lastIndexOf(res.subjectKey);
 
-    // Ideal fresh puzzle: allowed tier, exact requested tier (if any), fresh board hash, and fresh subject!
-    if (
-      !tierViolated &&
-      tierDist === 0 &&
-      !hashRepeated &&
-      subjRecency === -1
-    ) {
+    // Ideal fresh puzzle: strictly valid tier, fresh board hash, and fresh subject!
+    if (!tierViolated && !hashRepeated && subjRecency === -1) {
       return {
         level: res.level,
         seedCode: res.seedCode,
@@ -1380,23 +1440,12 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
       bestCandidate = cand;
     }
 
-    // Fast exit once we have a fresh board hash in an allowed tier after checking enough rolls for unplayed subjects
+    // Once we have a strictly tier-valid, fresh-hash candidate, exit after checking enough rolls for unplayed subjects
     if (
-      roll >= 15 &&
+      roll >= 20 &&
       bestCandidate &&
       !bestCandidate.tierViolated &&
-      !bestCandidate.hashRepeated &&
-      bestCandidate.subjRecency === -1 &&
-      bestCandidate.tierDist <= 1
-    ) {
-      break;
-    }
-    if (
-      roll >= 24 &&
-      bestCandidate &&
-      !bestCandidate.tierViolated &&
-      !bestCandidate.hashRepeated &&
-      bestCandidate.tierDist === 0
+      !bestCandidate.hashRepeated
     ) {
       break;
     }

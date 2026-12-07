@@ -387,6 +387,34 @@ export const App: React.FC = () => {
     []
   );
 
+  const handleSaveGeneratedProgress = useCallback(
+    (lvlId: string, prog: LevelProgress) => {
+      if (lvlId.startsWith('daily_')) {
+        setSaveState((prev) => ({
+          ...prev,
+          progressByLevel: {
+            ...prev.progressByLevel,
+            [lvlId]: prog,
+          },
+        }));
+      } else if (prog.status !== 'solved') {
+        setSaveState((prev) =>
+          prev.activeUnlimitedSession &&
+          prev.activeUnlimitedSession.level.id === lvlId
+            ? {
+                ...prev,
+                activeUnlimitedSession: {
+                  ...prev.activeUnlimitedSession,
+                  progress: prog,
+                },
+              }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
   const handleChangeAssist = useCallback((assistProfile: AssistProfile) => {
     setSaveState((prev) => ({ ...prev, assistProfile }));
   }, []);
@@ -1094,24 +1122,7 @@ export const App: React.FC = () => {
             }}
             onMarkTutorialSeen={handleMarkTutorialSeen}
             onChangeAssistProfile={handleChangeAssist}
-            onSaveProgress={(lvlId, prog) => {
-              if (isDaily) {
-                handleSaveLevelProgress(lvlId, prog);
-              } else if (prog.status !== 'solved') {
-                setSaveState((prev) =>
-                  prev.activeUnlimitedSession &&
-                  prev.activeUnlimitedSession.level.id === genLevel.id
-                    ? {
-                        ...prev,
-                        activeUnlimitedSession: {
-                          ...prev.activeUnlimitedSession,
-                          progress: prog,
-                        },
-                      }
-                    : prev
-                );
-              }
-            }}
+            onSaveProgress={handleSaveGeneratedProgress}
             onBack={() => setScreen({ view: 'hub' })}
             onNextLevel={
               isDaily

@@ -854,4 +854,61 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     }
     expect(new Set(narrowSubjects).size).toBeGreaterThanOrEqual(10);
   });
+
+  it('strictly honors single-tier isolation (e.g. T1-4 excluded -> only T5) across modes', () => {
+    const allTiers: (1 | 2 | 3 | 4 | 5)[] = [1, 2, 3, 4, 5];
+    const allModes: GeneratableMode[] = [
+      'standard',
+      'hex',
+      'torus',
+      'fog_cages',
+      'single_island',
+      'dual_linked',
+    ];
+
+    // Verify 10 rolls with T1..T4 excluded (only T5 allowed!) never leak T1..T4
+    for (let i = 0; i < 10; i++) {
+      const gen = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: 'random',
+        tier: 'random',
+        excludedTiers: [1, 2, 3, 4],
+      });
+      expect(gen.level.difficulty.maxTier).toBe(5);
+    }
+
+    // Verify every single isolated tier (1..5) in Random Mix and per-mode T5 / T1
+    for (const onlyTier of allTiers) {
+      const excluded = allTiers.filter((t) => t !== onlyTier);
+      for (let k = 0; k < 3; k++) {
+        const gen = generateVerifiedPuzzle({
+          kind: 'unlimited',
+          mode: 'random',
+          tier: 'random',
+          excludedTiers: excluded,
+        });
+        expect(
+          gen.level.difficulty.maxTier,
+          `Random Mix with only T${onlyTier} allowed`
+        ).toBe(onlyTier);
+      }
+    }
+
+    // Verify ALL 30 (mode x singleAllowedTier) combinations with 4 tiers excluded!
+    for (const mode of allModes) {
+      for (const onlyTier of allTiers) {
+        const excluded = allTiers.filter((t) => t !== onlyTier);
+        const gen = generateVerifiedPuzzle({
+          kind: 'unlimited',
+          mode,
+          tier: 'random',
+          excludedTiers: excluded,
+        });
+        expect(
+          gen.level.difficulty.maxTier,
+          `Mode ${mode} with only T${onlyTier} allowed must return T${onlyTier}`
+        ).toBe(onlyTier);
+      }
+    }
+  });
 });

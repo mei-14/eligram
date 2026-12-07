@@ -273,14 +273,24 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     const el = svgRef.current;
     if (!el || panMode) return;
     const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        setDragRuler(null);
+        return;
+      }
       const target = ev.target as Element | null;
-      if (target?.closest('[data-clue-hit], [data-cage-pill]')) return;
+      if (target?.closest('[data-clue-hit]')) return;
       const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
       if (t0?.touchType === 'stylus' && ev.cancelable) {
         ev.preventDefault();
       }
     };
     const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        setDragRuler(null);
+        return;
+      }
       if (dragRef.current?.active && ev.cancelable) {
         ev.preventDefault();
       }
@@ -477,11 +487,11 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
     }
     if (dragRef.current?.active) return;
     if (e.pointerType === 'touch') {
-      if (performance.now() - lastPenTimeRef.current < 1500) return;
-      if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+      // Only suppress stray resting-palm touch right while an Apple Pencil stroke was just active
+      if (performance.now() - lastPenTimeRef.current < 500) return;
     }
     const targetEl = e.target as Element | null;
-    if (targetEl?.closest('[data-clue-hit], [data-cage-pill]')) return;
+    if (targetEl?.closest('[data-clue-hit]')) return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
     const hit = clientToGridCoord(e.clientX, e.clientY);
@@ -755,7 +765,7 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
   return (
     <div
       className={`relative inline-block select-none ${
-        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+        panMode ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
       <svg
@@ -1164,39 +1174,26 @@ const SquareTorusBoardInner: React.FC<SquareTorusBoardProps> = ({
                 </g>
               ))}
 
-              {/* Cage Sum Pill (clicking when satisfied crosses remaining empty cells in cage!) */}
-              <g
-                data-cage-pill={
-                  isSatisfied && hasEmpty && onFillCageRemainder ? '1' : undefined
-                }
-                className={
-                  isSatisfied && hasEmpty && onFillCageRemainder
-                    ? 'cursor-pointer'
-                    : 'pointer-events-none'
-                }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isSatisfied && hasEmpty && onFillCageRemainder) {
-                    onFillCageRemainder(cage);
-                  }
-                }}
-              >
+              {/* Cage Sum Pill (strictly pointer-events-none so dragging down/right from a caged cell never snags!) */}
+              <g className="pointer-events-none" pointerEvents="none">
                 <rect
-                  x={ax + 2}
-                  y={ay + 2}
-                  width={Math.max(18, badgeLabel.length * 6.5 + 5)}
-                  height={12}
-                  rx={3}
+                  x={ax + 1.5}
+                  y={ay + 1.5}
+                  width={Math.max(16, badgeLabel.length * 6 + 4)}
+                  height={11}
+                  rx={2.5}
                   fill="var(--paper-surface)"
-                  fillOpacity={0.92}
+                  fillOpacity={0.86}
+                  pointerEvents="none"
                 />
                 <text
-                  x={ax + 4}
-                  y={ay + 11}
-                  fontSize={10}
+                  x={ax + 3.5}
+                  y={ay + 10}
+                  fontSize={9.5}
                   fontFamily="JetBrains Mono, monospace"
                   fontWeight={700}
                   fill={isSatisfied ? 'var(--accent-primary)' : strokeColor}
+                  pointerEvents="none"
                 >
                   {badgeLabel}
                 </text>

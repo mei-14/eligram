@@ -95,6 +95,10 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     const el = svgRef.current;
     if (!el || panMode) return;
     const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        return;
+      }
       const target = ev.target as Element | null;
       if (target?.closest('[data-clue-hit]')) return;
       const t0 = ev.touches[0] as (Touch & { touchType?: string }) | undefined;
@@ -103,6 +107,10 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
       }
     };
     const onTouchMove = (ev: TouchEvent) => {
+      if (ev.touches.length >= 2) {
+        dragRef.current = null;
+        return;
+      }
       if (dragRef.current?.active && ev.cancelable) {
         ev.preventDefault();
       }
@@ -131,13 +139,13 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
   const gridHalfH = hexR * 1.5 * lim + hexR;
   const svgW = Math.round((gridHalfW + clueMargin) * 2);
   const svgH = Math.round((gridHalfH + clueMargin) * 2);
-  const availH = viewportHeight ? Math.max(140, viewportHeight - 48) : 0;
+  const availH = viewportHeight ? Math.max(100, viewportHeight - 44) : 0;
   const fitScale =
     viewportWidth && availH && viewportWidth > 0
       ? Math.min(1, viewportWidth / svgW, availH / svgH)
       : 1;
-  const renderW = Math.max(160, Math.floor(svgW * fitScale * zoom));
-  const renderH = Math.max(160, Math.floor(svgH * fitScale * zoom));
+  const renderW = Math.max(110, Math.floor(svgW * fitScale * zoom));
+  const renderH = Math.max(110, Math.floor(svgH * fitScale * zoom));
   const cx0 = svgW / 2 + 12;
   const cy0 = svgH / 2;
 
@@ -390,8 +398,7 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
     }
     if (dragRef.current?.active) return;
     if (e.pointerType === 'touch') {
-      if (performance.now() - lastPenTimeRef.current < 1500) return;
-      if (Math.max(e.width || 0, e.height || 0) >= 38) return;
+      if (performance.now() - lastPenTimeRef.current < 500) return;
     }
     const targetEl = e.target as Element | null;
     if (targetEl?.closest('[data-clue-hit]')) return;
@@ -535,20 +542,23 @@ const HexBoardInner: React.FC<HexBoardProps> = ({
 
   return (
     <div
-      className={`flex flex-col items-center gap-2 select-none ${
-        panMode ? 'cursor-grab active:cursor-grabbing' : 'touch-none'
+      className={`flex flex-col items-center gap-2 select-none max-w-full ${
+        panMode ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
-      {/* Zero-Head-Tilt Horizontal 3-Axis Clue Inspector Bar */}
-      <div className="flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-xs font-mono">
-        <span className="px-2 py-0.5 rounded bg-teal-500/15 text-[var(--cage-0)] font-semibold">
-          → Horizontal: {activeH ? formatLineClue(activeH) : '—'}
+      {/* Fixed-Height Single-Line 3-Axis Clue Inspector Bar (NEVER wraps or shifts Hex grid mid-drag!) */}
+      <div className="h-8 max-w-full overflow-x-auto flex items-center gap-1.5 px-2.5 rounded-xl bg-[var(--paper-surface)] border border-[var(--paper-border)] shadow-sm text-[11px] sm:text-xs font-mono whitespace-nowrap">
+        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-teal-500/15 text-[var(--cage-0)] font-semibold shrink-0">
+          → <span className="hidden sm:inline">Horiz: </span>
+          {activeH ? formatLineClue(activeH) : '—'}
         </span>
-        <span className="px-2 py-0.5 rounded bg-amber-500/15 text-[var(--cage-1)] font-semibold">
-          ↙ Top-Right (NE→SW): {activeNE ? formatLineClue(activeNE) : '—'}
+        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-amber-500/15 text-[var(--cage-1)] font-semibold shrink-0">
+          ↙ <span className="hidden sm:inline">NE→SW: </span>
+          {activeNE ? formatLineClue(activeNE) : '—'}
         </span>
-        <span className="px-2 py-0.5 rounded bg-violet-500/15 text-[var(--cage-2)] font-semibold">
-          ↘ Bottom-Right (NW→SE): {activeNW ? formatLineClue(activeNW) : '—'}
+        <span className="px-1.5 sm:px-2 py-0.5 rounded bg-violet-500/15 text-[var(--cage-2)] font-semibold shrink-0">
+          ↘ <span className="hidden sm:inline">NW→SE: </span>
+          {activeNW ? formatLineClue(activeNW) : '—'}
         </span>
       </div>
 
