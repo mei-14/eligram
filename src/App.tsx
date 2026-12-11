@@ -782,14 +782,14 @@ export const App: React.FC = () => {
               (h) => h !== res.level.solutionHash
             ),
             res.level.solutionHash,
-          ].slice(-80);
+          ].slice(-250);
           const nextSubjects = newSubjectKey
             ? [
                 ...(prev.recentUnlimitedSubjects ?? []).filter(
                   (s) => s !== newSubjectKey
                 ),
                 newSubjectKey,
-              ].slice(-45)
+              ].slice(-160)
             : prev.recentUnlimitedSubjects ?? [];
           const nextSave: EligramSaveState = {
             ...prev,

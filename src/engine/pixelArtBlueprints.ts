@@ -1,3 +1,14 @@
+import {
+  EXTRA_SINGLE_ISLAND_BLUEPRINTS,
+  EXTRA_SQUARE_BLUEPRINTS,
+  HEX_NATIVE_BLUEPRINTS,
+  LARGE_PIXEL_BLUEPRINTS,
+} from './expandedBlueprints';
+import type { HexNativeBlueprint } from './expandedBlueprints';
+
+export { HEX_NATIVE_BLUEPRINTS };
+export type { HexNativeBlueprint };
+
 export type BlueprintCategory = 'fruit_food' | 'character' | 'object' | 'nature';
 export type SceneBackdrop = 'sky' | 'sea' | 'meadow' | 'cozy' | 'dungeon';
 
@@ -11,7 +22,7 @@ export interface PixelBlueprint {
   id: string;
   title: string;
   category: BlueprintCategory;
-  size: 5 | 6 | 8 | 10 | 12;
+  size: 5 | 6 | 8 | 10 | 12 | 14 | 16;
   /**
    * Rows of length `size` using characters:
    * '.' = empty (0)
@@ -29,7 +40,7 @@ export interface SingleIslandBlueprint {
   id: string;
   title: string;
   category: BlueprintCategory;
-  size: 5 | 6 | 8 | 10 | 11 | 12;
+  size: 5 | 6 | 8 | 10 | 11 | 12 | 14;
   /** Strictly 1 orthogonal connected component and zero 2x2 solid blocks */
   rows: string[];
   canFlipX?: boolean;
@@ -1925,7 +1936,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
 // ============================================================================
 // 4. DEDICATED SINGLE-ISLAND BLUEPRINTS (1 Connected Island, Zero 2x2 Blocks!)
 // ============================================================================
-export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
+const BASE_SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
   // --- 5x5 (Gentle T1) ---
   {
     id: 'isl5_cup',
@@ -2726,10 +2737,17 @@ export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
   },
 ];
 
+export const SINGLE_ISLAND_BLUEPRINTS: SingleIslandBlueprint[] = [
+  ...BASE_SINGLE_ISLAND_BLUEPRINTS,
+  ...EXTRA_SINGLE_ISLAND_BLUEPRINTS,
+];
+
 export const ALL_PIXEL_BLUEPRINTS: PixelBlueprint[] = [
   ...COMPACT_TINY_BLUEPRINTS,
   ...MEDIUM_8_BLUEPRINTS,
   ...DETAILED_BLUEPRINTS,
+  ...EXTRA_SQUARE_BLUEPRINTS,
+  ...LARGE_PIXEL_BLUEPRINTS,
 ];
 
 function parseRowChar(ch: string): 0 | 1 | 2 | 3 {
@@ -2740,20 +2758,23 @@ function parseRowChar(ch: string): 0 | 1 | 2 | 3 {
 }
 
 /**
- * Renders a curated blueprint onto a target W x H square canvas at 1:1 native crispness
- * (no blurry downsampling), adding subtle thematic scene framing when canvas > sprite size.
+ * Renders a curated blueprint centered onto a target S x S square canvas at 1:1 native
+ * crispness without overwriting sprite pixels or scattering random glitch dots.
+ * When `medallionFrame` is set on larger Grandmaster canvases (slack >= 4), adds a
+ * clean symmetric 1px decorative picture frame separated from the art by an empty halo.
  */
 export function rasterizeSquareBlueprint(
   bp: PixelBlueprint,
   targetSize: number,
   rng: () => number,
-  opts?: { addSceneAccents?: boolean; solidGentleAnchor?: boolean }
+  opts?: { medallionFrame?: boolean }
 ): {
   subjectId: string;
   title: string;
   palette: [string, string, string, string];
   bits: number[];
   colorGrid: number[];
+  coreMask: boolean[];
 } {
   const cw = bp.colorways[Math.floor(rng() * bp.colorways.length)];
   const flipX = bp.canFlipX ? rng() < 0.5 : false;
@@ -2764,16 +2785,24 @@ export function rasterizeSquareBlueprint(
   const S = targetSize;
   const bits = new Array(S * S).fill(0);
   const colorGrid = new Array(S * S).fill(0);
+  const coreMask = new Array(S * S).fill(false);
 
   const B = bp.size;
-  const slack = S - B;
-  const offR = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
-  const offC = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
+  const slack = Math.max(0, S - B);
+  const baseOff = Math.floor(slack / 2);
+  // Keep subject visually centered (at most ±1 cell shift when slack >= 3 and not framed)
+  const nudgeR =
+    !opts?.medallionFrame && slack >= 3 ? Math.floor(rng() * 3) - 1 : 0;
+  const nudgeC =
+    !opts?.medallionFrame && slack >= 3 ? Math.floor(rng() * 3) - 1 : 0;
+  const offR = Math.max(0, Math.min(slack, baseOff + nudgeR));
+  const offC = Math.max(0, Math.min(slack, baseOff + nudgeC));
 
   for (let r = 0; r < B && r + offR < S; r++) {
     const rowStr = bp.rows[r] || '';
     for (let c = 0; c < B && c + offC < S; c++) {
       if (r + offR < 0 || c + offC < 0) continue;
+      coreMask[(r + offR) * S + (c + offC)] = true;
       const srcC = flipX ? B - 1 - c : c;
       const val = parseRowChar(rowStr[srcC] || '.');
       if (val !== 0) {
@@ -2784,132 +2813,39 @@ export function rasterizeSquareBlueprint(
     }
   }
 
-  // Add natural scene framing on margin rows/cols when S > B (e.g. 12x12..20x20)
-  if (opts?.addSceneAccents && slack >= 2) {
-    if (S >= 18) {
-      // Grandmaster 18x18..20x20 anchored diorama frame (clouds + side pillars/trees + segmented hills)
-      // Every margin line gets overlapping runs (length 7..10 + 3..4) so it solves 100% zero-guess in <3ms
-      // while keeping openingRatio < 0.15 for genuine Grandmaster T5 multi-wave deduction!
-      const archLen = 8 + Math.floor(rng() * 3); // 8..10
-      const sideShift = 1 + Math.floor(rng() * 3);
-      for (let r = 0; r < offR; r++) {
-        const startA = (r * 2 + sideShift) % 4;
-        const lenA = Math.max(7, archLen - (r % 2));
-        for (let c = startA; c < Math.min(S, startA + lenA); c++) {
+  // Clean symmetric Polaroid/cameo 1px border frame on Grandmaster canvases (e.g. 16x16 in 20x20, 14x14 in 18x18)
+  // Leaves a clean 1-cell empty halo around the illustration so the subject silhouette stays 100% pure!
+  if (opts?.medallionFrame && slack >= 4) {
+    const cornerSpan = S >= 20 ? 6 : 5;
+    const frameColor: 2 | 3 = bp.backdrop === 'cozy' ? 2 : 3;
+    for (let k = 0; k < cornerSpan; k++) {
+      // Top & bottom border molding
+      for (const r of [0, S - 1]) {
+        for (const c of [k, S - 1 - k]) {
           bits[r * S + c] = 1;
-          colorGrid[r * S + c] = 3;
+          colorGrid[r * S + c] = frameColor;
         }
-        const startB = Math.min(S - 4, startA + lenA + 2);
-        const lenB = Math.max(0, Math.min(4, S - startB - (r % 2)));
-        for (let c = startB; c < startB + lenB; c++) {
+      }
+      // Left & right border molding
+      for (const c of [0, S - 1]) {
+        for (const r of [k, S - 1 - k]) {
           bits[r * S + c] = 1;
-          colorGrid[r * S + c] = 3;
-        }
-      }
-      for (let r = offR + B; r < S; r++) {
-        const gapCol = 6 + ((r * 3 + sideShift) % Math.max(3, S - 11));
-        for (let c = 1; c < S - 1; c++) {
-          if (c === gapCol || c === gapCol + 1) continue;
-          if (bits[r * S + c] === 0) {
-            bits[r * S + c] = 1;
-            colorGrid[r * S + c] = bp.backdrop === 'sea' ? 3 : 2;
-          }
-        }
-      }
-      for (let c = 0; c < S; c++) {
-        if (c < offC || c >= offC + B) {
-          const rStart = 1 + ((c + sideShift) % 3);
-          const rLen = 9 + (c % 2);
-          for (let r = rStart; r < Math.min(S - 1, rStart + rLen); r++) {
-            if (bits[r * S + c] === 0) {
-              bits[r * S + c] = 1;
-              colorGrid[r * S + c] = c % 2 === 0 ? 2 : 3;
-            }
-          }
-        }
-      }
-    } else {
-      // Segmented ground / wave / floor stones along bottom row
-      const botR = S - 1;
-      const step = rng() < 0.5 ? 3 : 4;
-      const phase = Math.floor(rng() * step);
-      for (let c = 0; c < S; c++) {
-        if ((c + phase) % step !== 0 && bits[botR * S + c] === 0) {
-          bits[botR * S + c] = 1;
-          colorGrid[botR * S + c] = bp.backdrop === 'sea' ? 3 : 2;
-        }
-      }
-      // Twinkling sky stars / leaves / sparkles in top margin & outer columns
-      for (let r = 0; r < offR; r++) {
-        const c1 = Math.floor(rng() * S);
-        const c2 = (c1 + 4 + Math.floor(rng() * Math.max(1, S - 5))) % S;
-        for (const sc of [c1, c2]) {
-          bits[r * S + sc] = 1;
-          colorGrid[r * S + sc] = 3;
-        }
-      }
-      for (let c = 0; c < S; c++) {
-        if (c < offC || c >= offC + B) {
-          const r1 = 1 + Math.floor(rng() * Math.max(1, S - 3));
-          const r2 = (r1 + 4) % Math.max(2, S - 1);
-          bits[r1 * S + c] = 1;
-          colorGrid[r1 * S + c] = 3;
-          if (S >= 13) {
-            bits[r2 * S + c] = 1;
-            colorGrid[r2 * S + c] = 2;
-          }
+          colorGrid[r * S + c] = frameColor;
         }
       }
     }
-  } else if (!opts?.solidGentleAnchor && slack >= 1) {
-    // Light thematic margin accents (1..3 sky stars / grass tufts) so each placement is a fresh puzzle
-    const marginCells: number[] = [];
-    for (let r = 0; r < S; r++) {
-      for (let c = 0; c < S; c++) {
-        const inMargin = r < offR || r >= offR + B || c < offC || c >= offC + B;
-        if (inMargin && bits[r * S + c] === 0) {
-          marginCells.push(r * S + c);
-        }
+    // Subtle symmetric corner inner miter dots at (1,1), (1,S-2), (S-2,1), (S-2,S-2)
+    // so halo lines r=1, r=S-2, c=1, c=S-2 are never trivial '0' lines while staying clear of the centered art
+    for (const [mr, mc] of [
+      [1, 1],
+      [1, S - 2],
+      [S - 2, 1],
+      [S - 2, S - 2],
+    ]) {
+      if (!coreMask[mr * S + mc]) {
+        bits[mr * S + mc] = 1;
+        colorGrid[mr * S + mc] = frameColor;
       }
-    }
-    const accentCount = 1 + Math.floor(rng() * Math.min(3, Math.max(1, slack + 1)));
-    for (let k = 0; k < accentCount && marginCells.length > 0; k++) {
-      const pickIdx = Math.floor(rng() * marginCells.length);
-      const cell = marginCells[pickIdx];
-      marginCells.splice(pickIdx, 1);
-      bits[cell] = 1;
-      colorGrid[cell] = rng() < 0.65 ? 3 : 2;
-    }
-  }
-
-  // Optional gentle pedestal/ground bar on Tier 1 small boards (with optional corner notch variation)
-  if (opts?.solidGentleAnchor) {
-    const barR = S - 1;
-    const notchC = rng() < 0.55 ? -1 : rng() < 0.5 ? 0 : S - 1;
-    for (let c = 0; c < S; c++) {
-      if (c === notchC && bits[barR * S + c] === 0) continue;
-      bits[barR * S + c] = 1;
-      if (colorGrid[barR * S + c] === 0) {
-        colorGrid[barR * S + c] = 2;
-      }
-    }
-  }
-
-  // Subtle isolated corner star/sparkle variation on exact-fit boards (S === B) and symmetric sprites
-  if (!opts?.solidGentleAnchor && (slack === 0 || !bp.canFlipX) && S >= 6) {
-    const corners = [
-      { r: 0, c: 0, nbs: [1, S] },
-      { r: 0, c: S - 1, nbs: [S - 2, S + (S - 1)] },
-      { r: S - 1, c: 0, nbs: [(S - 2) * S, (S - 1) * S + 1] },
-      { r: S - 1, c: S - 1, nbs: [(S - 2) * S + (S - 1), (S - 1) * S + (S - 2)] },
-    ].filter(
-      (cn) =>
-        bits[cn.r * S + cn.c] === 0 && cn.nbs.every((nb) => bits[nb] === 0)
-    );
-    if (corners.length > 0 && (rng() < 0.8 || !bp.canFlipX)) {
-      const pickCorner = corners[Math.floor(rng() * corners.length)];
-      bits[pickCorner.r * S + pickCorner.c] = 1;
-      colorGrid[pickCorner.r * S + pickCorner.c] = 3;
     }
   }
 
@@ -2919,6 +2855,7 @@ export function rasterizeSquareBlueprint(
     palette: [...cw.palette],
     bits,
     colorGrid,
+    coreMask,
   };
 }
 
@@ -2937,7 +2874,7 @@ export function pickSquareBlueprintForSize(
       return freshExact[Math.floor(rng() * freshExact.length)];
     }
     const freshWider = ALL_PIXEL_BLUEPRINTS.filter(
-      (b) => b.size <= maxSize && !avoidSubjects.has(b.id)
+      (b) => b.size <= maxSize && b.size >= Math.max(5, minSize - 2) && !avoidSubjects.has(b.id)
     );
     if (freshWider.length > 0) {
       return freshWider[Math.floor(rng() * freshWider.length)];
@@ -2955,11 +2892,11 @@ export function pickSquareBlueprintForSize(
 
 /**
  * Renders a centered recognizable pixel-art subject on a Torus board with
- * seamless wrap-around horizon/sky accents along the X and Y seams.
+ * clean 1-cell wrap-around seam connectors (never overwriting the sprite with solid walls!).
  */
 export function rasterizeTorusBlueprint(
   targetSize: number,
-  tier: 1 | 2 | 3 | 4 | 5,
+  _tier: 1 | 2 | 3 | 4 | 5,
   rng: () => number,
   avoidSubjects?: ReadonlySet<string>
 ): {
@@ -2969,58 +2906,60 @@ export function rasterizeTorusBlueprint(
   bits: number[];
   colorGrid: number[];
 } {
-  const maxBp = Math.max(5, targetSize - 1);
+  const maxBp = Math.min(16, targetSize);
   const minBp = targetSize >= 10 ? 8 : targetSize >= 8 ? 6 : 5;
   const bp = pickSquareBlueprintForSize(maxBp, minBp, rng, avoidSubjects);
-  const base = rasterizeSquareBlueprint(bp, targetSize, rng, {
-    addSceneAccents: tier >= 4,
-  });
+  const base = rasterizeSquareBlueprint(bp, targetSize, rng);
 
   const S = targetSize;
   const { bits, colorGrid } = base;
 
-  // Ensure horizontal wrap seam (left col 0 <-> right col S-1)
-  const wrapR =
-    tier === 1
-      ? S - 1
-      : Math.max(1, S - 1 - Math.floor(rng() * Math.min(3, S - 2)));
-  bits[wrapR * S + 0] = 1;
-  bits[wrapR * S + (S - 1)] = 1;
-  if (colorGrid[wrapR * S + 0] === 0) colorGrid[wrapR * S + 0] = 3;
-  if (colorGrid[wrapR * S + (S - 1)] === 0) colorGrid[wrapR * S + (S - 1)] = 3;
+  // Check whether sprite already wraps horizontally and vertically
+  let hasWrapX = false;
+  let hasWrapY = false;
+  for (let r = 0; r < S; r++) {
+    if (bits[r * S + 0] === 1 && bits[r * S + (S - 1)] === 1) hasWrapX = true;
+  }
+  for (let c = 0; c < S; c++) {
+    if (bits[0 * S + c] === 1 && bits[(S - 1) * S + c] === 1) hasWrapY = true;
+  }
 
-  // Ensure vertical wrap seam (top row 0 <-> bottom row S-1)
-  const wrapC = tier === 1 ? 0 : Math.floor(rng() * S);
-  bits[0 * S + wrapC] = 1;
-  bits[(S - 1) * S + wrapC] = 1;
-  if (colorGrid[0 * S + wrapC] === 0) colorGrid[0 * S + wrapC] = 3;
-  if (colorGrid[(S - 1) * S + wrapC] === 0) colorGrid[(S - 1) * S + wrapC] = 3;
+  // Add subtle 1-cell horizon/star seam wrap ONLY if not already wrapping
+  if (!hasWrapX) {
+    // Prefer a row that already touches one side edge, otherwise bottom/top margin
+    let wrapR = S - 1;
+    for (let r = S - 1; r >= 0; r--) {
+      if (bits[r * S + 0] === 1 || bits[r * S + (S - 1)] === 1) {
+        wrapR = r;
+        break;
+      }
+    }
+    bits[wrapR * S + 0] = 1;
+    bits[wrapR * S + (S - 1)] = 1;
+    if (colorGrid[wrapR * S + 0] === 0) colorGrid[wrapR * S + 0] = 3;
+    if (colorGrid[wrapR * S + (S - 1)] === 0) colorGrid[wrapR * S + (S - 1)] = 3;
+  }
 
-  // Gentle/Clever opening anchors so T1..T3 Torus don't force Grandmaster lookahead
-  if (tier === 1) {
+  if (!hasWrapY) {
+    let wrapC = Math.floor(S / 2);
     for (let c = 0; c < S; c++) {
-      bits[(S - 1) * S + c] = 1;
-      if (colorGrid[(S - 1) * S + c] === 0) colorGrid[(S - 1) * S + c] = 2;
+      if (bits[0 * S + c] === 1 || bits[(S - 1) * S + c] === 1) {
+        wrapC = c;
+        break;
+      }
     }
-    for (let r = 0; r < S; r++) {
-      bits[r * S + 0] = 1;
-      if (colorGrid[r * S + 0] === 0) colorGrid[r * S + 0] = 2;
-    }
-  } else if (tier === 2 || tier === 3) {
-    const skipCol =
-      tier === 3 && rng() < 0.7 ? 1 + Math.floor(rng() * (S - 2)) : -1;
-    for (let c = 0; c < S; c++) {
-      if (c === skipCol && c !== wrapC && bits[(S - 1) * S + c] === 0) continue;
-      bits[(S - 1) * S + c] = 1;
-      if (colorGrid[(S - 1) * S + c] === 0) colorGrid[(S - 1) * S + c] = 2;
-    }
+    bits[0 * S + wrapC] = 1;
+    bits[(S - 1) * S + wrapC] = 1;
+    if (colorGrid[0 * S + wrapC] === 0) colorGrid[0 * S + wrapC] = 3;
+    if (colorGrid[(S - 1) * S + wrapC] === 0) colorGrid[(S - 1) * S + wrapC] = 3;
   }
 
   return base;
 }
 
 /**
- * Renders a 1-component, zero-2x2 Single-Island blueprint onto `targetSize x targetSize`.
+ * Renders a 1-component, zero-2x2 Single-Island blueprint centered onto `targetSize x targetSize`
+ * without sprouting random tendrils that distort the silhouette.
  */
 export function rasterizeSingleIslandBlueprint(
   targetSize: number,
@@ -3063,9 +3002,9 @@ export function rasterizeSingleIslandBlueprint(
 
   const S = targetSize;
   const B = bp.size;
-  const slack = S - B;
-  const offR = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
-  const offC = slack > 0 ? Math.floor(rng() * (slack + 1)) : 0;
+  const slack = Math.max(0, S - B);
+  const offR = Math.floor(slack / 2);
+  const offC = Math.floor(slack / 2);
 
   const bits = new Array(S * S).fill(0);
   const colorGrid = new Array(S * S).fill(0);
@@ -3083,46 +3022,33 @@ export function rasterizeSingleIslandBlueprint(
     }
   }
 
-  // Sprout 1..5 connected outer tendrils/roots/leaves without forming any 2x2 block
-  const extraTarget =
-    slack >= 1
-      ? 1 + Math.floor(rng() * Math.min(5, slack * 3 + 1))
-      : rng() < 0.8
-      ? 1 + Math.floor(rng() * 2)
-      : 0;
-  let added = 0;
-  for (let tries = 0; tries < 32 && added < extraTarget; tries++) {
+  // At most 1 subtle base/leaf tip on non-flippable boards so the silhouette stays 100% recognizable
+  if (!bp.canFlipX && rng() < 0.5) {
     const frontier: number[] = [];
     for (let i = 0; i < S * S; i++) {
       if (bits[i] !== 0) continue;
       const r = Math.floor(i / S);
       const c = i % S;
-      const onOuterZone =
-        slack >= 1
-          ? r < offR || r >= offR + B || c < offC || c >= offC + B
-          : r === 0 || r === S - 1 || c === 0 || c === S - 1;
-      if (!onOuterZone) continue;
+      if (r !== S - 1 && c !== 0 && c !== S - 1) continue;
       const adjFilled = neighbors[i].filter((nb) => bits[nb] === 1);
-      if (adjFilled.length === 1) {
-        frontier.push(i);
-      }
+      if (adjFilled.length === 1) frontier.push(i);
     }
-    if (frontier.length === 0) break;
-    const pick = frontier[Math.floor(rng() * frontier.length)];
-    bits[pick] = 1;
-    const creates2x2 = quads2x2.some(
-      (q) =>
-        bits[q[0]] === 1 &&
-        bits[q[1]] === 1 &&
-        bits[q[2]] === 1 &&
-        bits[q[3]] === 1
-    );
-    if (creates2x2) {
-      bits[pick] = 0;
-    } else {
-      const parentNb = neighbors[pick].find((nb) => bits[nb] === 1);
-      colorGrid[pick] = parentNb !== undefined ? colorGrid[parentNb] || 2 : 2;
-      added++;
+    if (frontier.length > 0) {
+      const pick = frontier[Math.floor(rng() * frontier.length)];
+      bits[pick] = 1;
+      const creates2x2 = quads2x2.some(
+        (q) =>
+          bits[q[0]] === 1 &&
+          bits[q[1]] === 1 &&
+          bits[q[2]] === 1 &&
+          bits[q[3]] === 1
+      );
+      if (creates2x2) {
+        bits[pick] = 0;
+      } else {
+        const parentNb = neighbors[pick].find((nb) => bits[nb] === 1);
+        colorGrid[pick] = parentNb !== undefined ? colorGrid[parentNb] || 2 : 2;
+      }
     }
   }
 
@@ -3136,12 +3062,12 @@ export function rasterizeSingleIslandBlueprint(
 }
 
 /**
- * Splits a recognizable multi-color pixel-art scene into Grid A (primary silhouette)
- * and Grid B (secondary/detail features & backdrop) so solving both combines into one picture.
+ * Splits a recognizable multi-color pixel-art scene cleanly into Grid A (primary silhouette)
+ * and Grid B (secondary/detail features) without overwriting any sprite rows!
  */
 export function rasterizeDualBlueprint(
   targetSize: number,
-  tier: 1 | 2 | 3 | 4 | 5,
+  _tier: 1 | 2 | 3 | 4 | 5,
   rng: () => number,
   avoidSubjects?: ReadonlySet<string>
 ): {
@@ -3152,16 +3078,20 @@ export function rasterizeDualBlueprint(
   mergedColorGrid: number[];
 } {
   const minBp =
-    targetSize >= 10 ? 8 : targetSize >= 8 ? 6 : targetSize >= 6 ? 5 : 5;
+    targetSize >= 12
+      ? 10
+      : targetSize >= 10
+      ? 8
+      : targetSize >= 8
+      ? 6
+      : 5;
   const bp = pickSquareBlueprintForSize(
-    Math.min(12, targetSize),
+    Math.min(16, targetSize),
     minBp,
     rng,
     avoidSubjects
   );
-  const base = rasterizeSquareBlueprint(bp, targetSize, rng, {
-    addSceneAccents: tier >= 4,
-  });
+  const base = rasterizeSquareBlueprint(bp, targetSize, rng);
 
   const S = targetSize;
   const N = S * S;
@@ -3178,20 +3108,7 @@ export function rasterizeDualBlueprint(
     }
   }
 
-  if (tier === 1) {
-    // Gentle T1 Dual: crisp top sky/canopy bar on Grid A and ground bar on Grid B
-    for (let c = 0; c < S; c++) {
-      bits[0 * S + c] = 1;
-      bits[N + 0 * S + c] = 0;
-      if (mergedColorGrid[0 * S + c] === 0) mergedColorGrid[0 * S + c] = 1;
-
-      bits[(S - 1) * S + c] = 0;
-      bits[N + (S - 1) * S + c] = 1;
-      mergedColorGrid[(S - 1) * S + c] = 2;
-    }
-  }
-
-  // Guarantee both grids have meaningful content
+  // Guarantee both grids have meaningful content without erasing existing pixels
   let countA = 0;
   let countB = 0;
   for (let i = 0; i < N; i++) {
@@ -3199,7 +3116,7 @@ export function rasterizeDualBlueprint(
     if (bits[N + i] === 1) countB++;
   }
   if (countB < 3) {
-    for (let c = 0; c < S && countB < 3; c += 2) {
+    for (let c = 1; c < S - 1 && countB < 3; c++) {
       const idx = (S - 1) * S + c;
       if (bits[idx] === 0 && bits[N + idx] === 0) {
         bits[N + idx] = 1;
@@ -3209,7 +3126,7 @@ export function rasterizeDualBlueprint(
     }
   }
   if (countA < 3) {
-    for (let c = 0; c < S && countA < 3; c += 2) {
+    for (let c = 1; c < S - 1 && countA < 3; c++) {
       const idx = 0 * S + c;
       if (bits[idx] === 0 && bits[N + idx] === 0) {
         bits[idx] = 1;
@@ -3229,16 +3146,105 @@ export function rasterizeDualBlueprint(
 }
 
 /**
+ * Picks a 1:1 cell-exact native Honeycomb Hex blueprint for `radius`, prioritizing unplayed subjects.
+ */
+export function pickNativeHexBlueprint(
+  radius: number,
+  rng: () => number,
+  avoidSubjects?: ReadonlySet<string>
+): HexNativeBlueprint | null {
+  const exact = HEX_NATIVE_BLUEPRINTS.filter((b) => b.radius === radius);
+  if (exact.length === 0) return null;
+  if (avoidSubjects && avoidSubjects.size > 0) {
+    const fresh = exact.filter((b) => !avoidSubjects.has(b.id));
+    if (fresh.length > 0) {
+      return fresh[Math.floor(rng() * fresh.length)];
+    }
+  }
+  return exact[Math.floor(rng() * exact.length)];
+}
+
+/**
+ * Renders a 1:1 cell-exact `HexNativeBlueprint` directly onto `coords` with zero projection distortion.
+ */
+export function rasterizeNativeHexBlueprint(
+  hbp: HexNativeBlueprint,
+  coords: { index: number; q?: number; r: number }[],
+  rng: () => number
+): {
+  subjectId: string;
+  title: string;
+  palette: [string, string, string, string];
+  bits: number[];
+  colorGrid: number[];
+} {
+  const cw = hbp.colorways[Math.floor(rng() * hbp.colorways.length)];
+  const flipX = hbp.canFlipX ? rng() < 0.5 : false;
+  const fullTitle = cw.variantPrefix
+    ? `${cw.variantPrefix} ${hbp.title}`
+    : hbp.title;
+
+  const lim = hbp.radius - 1;
+  const strippedRows = hbp.rows.map((r) => r.replace(/\s+/g, ''));
+  const bits = new Array(coords.length).fill(0);
+  const colorGrid = new Array(coords.length).fill(0);
+
+  for (const c of coords) {
+    const rowIdx = c.r + lim;
+    const rowStr = strippedRows[rowIdx] || '';
+    const minQ = Math.max(-lim, -lim - c.r);
+    const colIdx = (c.q ?? 0) - minQ;
+    const srcCol = flipX ? rowStr.length - 1 - colIdx : colIdx;
+    const val = parseRowChar(rowStr[srcCol] || '.');
+    if (val !== 0) {
+      bits[c.index] = 1;
+      colorGrid[c.index] = val;
+    }
+  }
+
+  // On R=7 Grandmaster native hex illustrations, apply the complete 6-fold cameo rim on `hexDist === 6`
+  // so no perimeter halo line is a trivial '0' line while leaving the interior art 100% intact!
+  if (hbp.radius === 7) {
+    const mid = Math.floor(lim / 2);
+    for (const c of coords) {
+      const q = c.q ?? 0;
+      const r = c.r;
+      const s = -q - r;
+      if (Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) !== lim) continue;
+      let pos = -r;
+      if (r === -lim) pos = q;
+      else if (q === lim) pos = r + lim;
+      else if (s === -lim) pos = r;
+      else if (r === lim) pos = -q;
+      else if (q === -lim) pos = lim - r;
+      const wantRim = pos === 0 || pos === 1 || pos === mid || pos === lim;
+      bits[c.index] = wantRim ? 1 : 0;
+      colorGrid[c.index] = wantRim ? 3 : 0;
+    }
+  }
+
+  return {
+    subjectId: hbp.id,
+    title: fullTitle,
+    palette: [...cw.palette],
+    bits,
+    colorGrid,
+  };
+}
+
+/**
  * Maps a curated pixel-art blueprint upright onto a Honeycomb Hex board (radius R)
- * matching PixelArtRevealView's exact screen projection:
- *   x ~ q + r/2,  y ~ r
+ * using exact isotropic screen-space aspect ratio (`x = sqrt(3)*(q + r/2)`, `y = 1.5*r`),
+ * with zero crossbars and zero random noise speckles!
+ * When `medallionRim` is true (Grandmaster R7), frames the centered illustration inside
+ * an untouched empty halo ring and a neat symmetric outer hexagonal medallion trim.
  */
 export function rasterizeHexBlueprint(
   bp: PixelBlueprint,
   radius: number,
   coords: { index: number; q?: number; r: number }[],
   rng: () => number,
-  opts?: { gentleAnchor?: boolean }
+  opts?: { medallionRim?: boolean; cornerBrackets?: boolean }
 ): {
   subjectId: string;
   title: string;
@@ -3255,24 +3261,35 @@ export function rasterizeHexBlueprint(
   const bits = new Array(coords.length).fill(0);
   const colorGrid = new Array(coords.length).fill(0);
   const B = bp.size;
-  const span = Math.max(1, radius - 1);
-  // Slightly tighter scale on R6..R8 so outer hex ring can hold starry/floral accents
-  const scale =
-    radius >= 8 ? 1.28 : radius === 7 ? 1.18 : radius === 6 ? 1.08 : 1.02;
-  const shiftX =
-    radius >= 5 && rng() < 0.45 ? (rng() < 0.5 ? -0.08 : 0.08) : 0;
-  const shiftY =
-    radius >= 5 && rng() < 0.45 ? (rng() < 0.5 ? -0.08 : 0.08) : 0;
-  const sparklePhase = Math.floor(rng() * 5);
-  const sparkleMod = radius >= 7 ? 3 + Math.floor(rng() * 2) : 5;
+  const lim = radius - 1;
+
+  // Inner drawing radius leaves a clean empty halo ring when medallionRim / cornerBrackets is active
+  const activeSpanR = opts?.medallionRim
+    ? Math.max(1, radius >= 8 ? radius - 2.95 : radius - 2.45)
+    : opts?.cornerBrackets
+    ? Math.max(1, radius - 1.75)
+    : Math.max(1, radius - 0.92);
+  const maxScreenCoord = 1.5 * activeSpanR;
 
   for (const c of coords) {
     const q = c.q ?? 0;
     const r = c.r;
-    const nx = ((q + r / 2) / span) * scale + shiftX;
-    const ny = (r / span) * scale + shiftY;
+    const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
 
-    if (Math.abs(nx) <= 1.02 && Math.abs(ny) <= 1.02) {
+    // Reserve outer halo + medallion rim cleanly when medallionRim is enabled
+    if (opts?.medallionRim && hexDist >= lim - 1) {
+      continue;
+    }
+    if (opts?.cornerBrackets && hexDist === lim) {
+      continue;
+    }
+
+    const screenX = Math.sqrt(3) * (q + r / 2);
+    const screenY = 1.5 * r;
+    const nx = screenX / maxScreenCoord;
+    const ny = screenY / maxScreenCoord;
+
+    if (Math.abs(nx) <= 1.03 && Math.abs(ny) <= 1.03) {
       const row = Math.max(
         0,
         Math.min(B - 1, Math.round((ny * 0.5 + 0.5) * (B - 1)))
@@ -3287,38 +3304,67 @@ export function rasterizeHexBlueprint(
         bits[c.index] = 1;
         colorGrid[c.index] = val;
       }
-    } else if (radius >= 7) {
-      // Structured outer-ring arcs on R7..R8 hex boards (solves fast without isolated switching traps)
-      const h = Math.abs(q * 3 + r * 5 + sparklePhase);
-      if (radius >= 8 ? h % 5 < 3 : h % sparkleMod === 0) {
-        bits[c.index] = 1;
-        colorGrid[c.index] = 3;
-      }
     }
   }
 
-  if (opts?.gentleAnchor) {
-    const anchorRow = rng() < 0.5 ? radius - 1 : 0;
-    const anchorQ = rng() < 0.5 ? 0 : -(radius - 1);
+  const getHexRimPos = (q: number, r: number, s: number): number => {
+    if (r === -lim) return q; // 0..lim
+    if (q === lim) return r + lim; // 0..lim
+    if (s === -lim) return r; // 0..lim
+    if (r === lim) return -q; // 0..lim
+    if (q === -lim) return lim - r; // 0..lim
+    return -r; // s === lim, 0..lim
+  };
+
+  // Clean 6-fold rotationally symmetric hexagonal cameo border ONLY on outermost ring `hexDist === lim`
+  if (opts?.medallionRim && lim >= 5) {
+    // Carve negative-space highlight eyes/details ('3') when embedded inside a thick solid region
+    // so internal features (eyes, spots, windows) read clearly on the binary board AND prevent trivial solid-row fills!
+    const origColor = [...colorGrid];
     for (const c of coords) {
-      if (c.r === anchorRow || (c.q ?? 0) === anchorQ) {
-        bits[c.index] = 1;
-        if (colorGrid[c.index] === 0) colorGrid[c.index] = 2;
+      if (origColor[c.index] !== 3) continue;
+      const q = c.q ?? 0;
+      const r = c.r;
+      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
+      if (hexDist > lim - 2) continue;
+      const rowPeers = coords.filter(
+        (p) => p.r === r && Math.abs((p.q ?? 0) - q) <= 2 && bits[p.index] === 1
+      );
+      if (rowPeers.length >= 4) {
+        bits[c.index] = 0;
+        colorGrid[c.index] = 0;
       }
     }
-  } else if (radius >= 4 && coords.length > 0) {
-    const outerRing = coords.filter(
-      (c) =>
-        Math.max(Math.abs(c.q ?? 0), Math.abs(c.r), Math.abs(-(c.q ?? 0) - c.r)) ===
-          radius - 1 && bits[c.index] === 0
-    );
-    const accents = !bp.canFlipX ? 1 + Math.floor(rng() * 2) : rng() < 0.65 ? 1 : 0;
-    for (let k = 0; k < accents && outerRing.length > 0; k++) {
-      const p = Math.floor(rng() * outerRing.length);
-      const cell = outerRing[p];
-      outerRing.splice(p, 1);
-      bits[cell.index] = 1;
-      colorGrid[cell.index] = 3;
+
+    const rimColor: 2 | 3 = bp.backdrop === 'meadow' ? 2 : 3;
+    const mid = Math.floor(lim / 2);
+    for (const c of coords) {
+      const q = c.q ?? 0;
+      const r = c.r;
+      const s = -q - r;
+      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+      if (hexDist !== lim) continue;
+      const pos = getHexRimPos(q, r, s);
+      // 6-fold rotational filigree (`1 1 . 1 . . 1` -> clue `2 1 1`, 0 Wave-1 overlaps & 0 empty halo lines!)
+      if (pos === 0 || pos === 1 || pos === mid || pos === lim) {
+        bits[c.index] = 1;
+        colorGrid[c.index] = rimColor;
+      }
+    }
+  } else if (opts?.cornerBrackets && lim >= 4) {
+    const rimColor: 2 | 3 = 3;
+    for (const c of coords) {
+      const q = c.q ?? 0;
+      const r = c.r;
+      const s = -q - r;
+      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
+      if (hexDist !== lim) continue;
+      const pos = getHexRimPos(q, r, s);
+      // 6-fold corner brackets (`1 1 . . . 1` -> clue `2 1`, 0 Wave-1 overlaps & 0 empty halo lines!)
+      if (pos === 0 || pos === 1 || pos === lim) {
+        bits[c.index] = 1;
+        colorGrid[c.index] = rimColor;
+      }
     }
   }
 

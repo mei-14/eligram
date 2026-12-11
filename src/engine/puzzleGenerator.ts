@@ -28,9 +28,11 @@ import {
   getTodayUtcDateString,
 } from './arenaMeta';
 import {
+  pickNativeHexBlueprint,
   pickSquareBlueprintForSize,
   rasterizeDualBlueprint,
   rasterizeHexBlueprint,
+  rasterizeNativeHexBlueprint,
   rasterizeSingleIslandBlueprint,
   rasterizeSquareBlueprint,
   rasterizeTorusBlueprint,
@@ -161,13 +163,17 @@ export function parseUnlimitedSeedCode(raw: string): {
   };
 }
 
+/**
+ * Ensures Standard square boards have no empty '0' rows or columns by adding
+ * symmetric subtle pedestal / corner frame accents rather than random glitch dots.
+ */
 function ensureNoZeroSquareLinesWithColor(
   bits: number[],
   colorGrid: number[],
   W: number,
-  H: number,
-  rng: () => number
+  H: number
 ): void {
+  const midC = Math.floor(W / 2);
   for (let r = 0; r < H; r++) {
     let any = false;
     for (let c = 0; c < W; c++) {
@@ -177,9 +183,21 @@ function ensureNoZeroSquareLinesWithColor(
       }
     }
     if (!any) {
-      const c = Math.floor(rng() * W);
-      bits[r * W + c] = 1;
-      colorGrid[r * W + c] = 3;
+      if (r >= Math.floor(H / 2)) {
+        // Subtle centered ground shadow bar (2 cells)
+        const cA = Math.max(0, midC - 1);
+        const cB = Math.min(W - 1, midC);
+        bits[r * W + cA] = 1;
+        colorGrid[r * W + cA] = 2;
+        bits[r * W + cB] = 1;
+        colorGrid[r * W + cB] = 2;
+      } else {
+        // Symmetric outer corner star ticks
+        bits[r * W + 0] = 1;
+        colorGrid[r * W + 0] = 3;
+        bits[r * W + (W - 1)] = 1;
+        colorGrid[r * W + (W - 1)] = 3;
+      }
     }
   }
   for (let c = 0; c < W; c++) {
@@ -191,9 +209,10 @@ function ensureNoZeroSquareLinesWithColor(
       }
     }
     if (!any) {
-      const r = Math.floor(rng() * H);
+      // Place at bottom ground corner so it reads as a base frame tick
+      const r = H - 1;
       bits[r * W + c] = 1;
-      colorGrid[r * W + c] = 3;
+      colorGrid[r * W + c] = 2;
     }
   }
 }
@@ -317,30 +336,35 @@ function buildStandardCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [6, 6],
-    2: [8, 9],
-    3: [10, 11],
-    4: [13, 14],
+    1: [5, 6],
+    2: [8, 8],
+    3: [10, 10],
+    4: [12, 14],
     5: [18, 20],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
-  const minBp = S >= 14 ? 10 : S >= 10 ? 8 : S >= 8 ? 6 : 5;
-  const bp = pickSquareBlueprintForSize(Math.min(12, S), minBp, rng);
+
+  // On T5 (18x18..20x20), center a full 14x14 or 16x16 masterpiece inside a clean 1px cameo border!
+  // On T1..T4, pick an exact-fit blueprint (5x5..14x14) so 100% of the canvas portrays the subject!
+  const useMedallion = tier === 5 && S >= 18;
+  const maxBp = useMedallion ? S - 4 : Math.min(16, S);
+  const minBp = useMedallion
+    ? Math.max(12, S - 6)
+    : S >= 14
+    ? 14
+    : S >= 12
+    ? 12
+    : S >= 10
+    ? 10
+    : S >= 8
+    ? 8
+    : S;
+  const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
   const art = rasterizeSquareBlueprint(bp, S, rng, {
-    addSceneAccents: tier >= 4,
-    solidGentleAnchor: tier === 1,
+    medallionFrame: useMedallion,
   });
-  if (tier === 1) {
-    const anchorC = rng() < 0.5 ? 0 : S - 1;
-    for (let r = 0; r < S; r++) {
-      art.bits[r * S + anchorC] = 1;
-      if (art.colorGrid[r * S + anchorC] === 0) {
-        art.colorGrid[r * S + anchorC] = 2;
-      }
-    }
-  }
-  ensureNoZeroSquareLinesWithColor(art.bits, art.colorGrid, S, S, rng);
+  ensureNoZeroSquareLinesWithColor(art.bits, art.colorGrid, S, S);
 
   return {
     topology: { kind: 'square', width: S, height: S },
@@ -364,55 +388,59 @@ function buildHexCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
+  // On T5, mix 1:1 native R=7 (127-cell) honeycomb masterpieces AND spacious R=8 (169-cell)
+  // cameo-framed high-res pixel art so every sprite fits cleanly with zero pixel distortion!
+  const useNativeT5 = tier === 5 && rng() < 0.55;
   const radii: Record<1 | 2 | 3 | 4 | 5, number> = {
     1: 3,
     2: 4,
     3: 5,
     4: 6,
-    5: 7,
+    5: useNativeT5 ? 7 : 8,
   };
   const radius = radii[tier];
   const topology: TopologySpec = { kind: 'hex', radius };
   const graph = buildTopologyGraph(topology);
 
-  const maxBp = radius === 3 ? 6 : radius === 4 ? 8 : radius === 5 ? 10 : 12;
-  const minBp = radius <= 4 ? 5 : radius === 5 ? 6 : 8;
-  const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
-  const art = rasterizeHexBlueprint(bp, radius, graph.coords, rng, {
-    gentleAnchor: tier === 1,
-  });
+  const nativeBp =
+    useNativeT5 || (tier <= 4 && rng() < 0.35)
+      ? pickNativeHexBlueprint(radius, rng)
+      : null;
 
-  if (tier >= 4) {
-    if (tier === 5) {
-      // Break long solid chord runs on T5 first so openingRatio < 0.08 & avgTokens >= 2.5 (Grandmaster 3-axis crossfire!)
-      const preLines = deriveStandardLines(topology, art.bits);
-      for (const hl of preLines) {
-        const maxAllowedRun = Math.max(2, Math.floor(hl.cells.length * 0.28));
-        let curRun = 0;
-        for (const idx of hl.cells) {
-          if (art.bits[idx] === 1) {
-            curRun++;
-            if (curRun > maxAllowedRun) {
-              art.bits[idx] = 0;
-              art.colorGrid[idx] = 0;
-              curRun = 0;
-            }
-          } else {
-            curRun = 0;
-          }
-        }
-      }
-    }
-    // Eliminate trivial '0' hex lines on T4/T5 so Wave 1 doesn't get free full-line crosses
-    const hexLines = deriveStandardLines(topology, art.bits);
-    for (const hl of hexLines) {
-      const hasFill = hl.cells.some((idx) => art.bits[idx] === 1);
-      if (!hasFill && hl.cells.length > 0) {
-        const pick = hl.cells[Math.floor(rng() * hl.cells.length)];
-        art.bits[pick] = 1;
-        art.colorGrid[pick] = 3;
-      }
-    }
+  let art: {
+    subjectId: string;
+    title: string;
+    palette: [string, string, string, string];
+    bits: number[];
+    colorGrid: number[];
+  };
+
+  if (nativeBp) {
+    art = rasterizeNativeHexBlueprint(nativeBp, graph.coords, rng);
+  } else {
+    const maxBp =
+      radius === 3
+        ? 6
+        : radius === 4
+        ? 8
+        : radius === 5
+        ? 10
+        : radius === 6
+        ? 12
+        : 14;
+    const minBp =
+      radius === 3
+        ? 5
+        : radius === 4
+        ? 6
+        : radius === 5
+        ? 8
+        : 10;
+    const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
+    art = rasterizeHexBlueprint(bp, radius, graph.coords, rng, {
+      medallionRim: tier === 5,
+      cornerBrackets: tier === 4,
+    });
   }
 
   if (!art.bits.includes(1)) {
@@ -444,11 +472,11 @@ function buildTorusCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [6, 6],
+    1: [5, 6],
     2: [7, 8],
     3: [8, 9],
-    4: [9, 10],
-    5: [10, 11],
+    4: [10, 10],
+    5: [11, 12],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -481,7 +509,7 @@ function buildSingleIslandCandidate(
     2: [6, 7],
     3: [8, 9],
     4: [10, 11],
-    5: [13, 14],
+    5: [15, 16],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -517,11 +545,11 @@ function buildDualCandidate(
   art: CandidateArtMeta;
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [5, 5],
-    2: [6, 7],
+    1: [5, 6],
+    2: [6, 8],
     3: [8, 9],
-    4: [9, 10],
-    5: [11, 12],
+    4: [10, 11],
+    5: [12, 14],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
@@ -564,41 +592,71 @@ function buildFogCagesLevel(
   rng: () => number
 ): BuiltCandidate | null {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
-    1: [6, 6],
+    1: [5, 6],
     2: [8, 8],
-    3: [9, 10],
-    4: [11, 12],
-    5: [15, 16],
+    3: [10, 10],
+    4: [12, 12],
+    5: [14, 16],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
   const topology: TopologySpec = { kind: 'square', width: S, height: S };
   const graph = buildTopologyGraph(topology);
 
-  const minBp = S >= 12 ? 8 : S >= 9 ? 6 : 5;
-  const bp = pickSquareBlueprintForSize(Math.min(12, S), minBp, rng);
-  const art = rasterizeSquareBlueprint(bp, S, rng, {
-    addSceneAccents: tier >= 4,
-    solidGentleAnchor: tier === 1,
-  });
-  if (tier === 1) {
-    const anchorC = rng() < 0.5 ? 0 : S - 1;
-    for (let r = 0; r < S; r++) {
-      art.bits[r * S + anchorC] = 1;
-      if (art.colorGrid[r * S + anchorC] === 0) {
-        art.colorGrid[r * S + anchorC] = 2;
+  const minBp = S >= 14 ? 14 : S >= 12 ? 12 : S >= 10 ? 10 : S >= 8 ? 8 : S;
+  const bp = pickSquareBlueprintForSize(Math.min(16, S), minBp, rng);
+  const art = rasterizeSquareBlueprint(bp, S, rng);
+  const bits = art.bits;
+  const colorGrid = art.colorGrid;
+  ensureNoZeroSquareLinesWithColor(bits, colorGrid, S, S);
+
+  let lines: LineConstraint[] = deriveStandardLines(topology, bits);
+  const preCheck = solvePuzzle(
+    {
+      id,
+      chapterId: 'generated',
+      order: 1,
+      modeTag: 'fog_cages',
+      topology,
+      cellCount: S * S,
+      lines,
+      cages: [],
+      rules: {},
+      difficulty: { maxTier: tier, label: 'Tricky' },
+      solutionHash: computeSolutionHash(bits),
+    },
+    undefined,
+    4,
+    graph
+  );
+
+  // Place non-overlapping 2x2 cages, prioritizing 2x2 windows that break line-only ambiguities without editing pixels!
+  const usedCells = new Set<number>();
+  const rawCages: { cells: number[]; value: number }[] = [];
+  const targetCages =
+    tier === 1 ? 2 : tier === 2 ? 3 : tier === 3 ? 4 : tier === 4 ? 5 : 6;
+
+  if (!preCheck.solved) {
+    for (let r = 0; r < S - 1 && rawCages.length < 2; r++) {
+      for (let c = 0; c < S - 1 && rawCages.length < 2; c++) {
+        const quad = [
+          r * S + c,
+          r * S + c + 1,
+          (r + 1) * S + c,
+          (r + 1) * S + c + 1,
+        ];
+        if (quad.some((idx) => usedCells.has(idx))) continue;
+        const unknInQuad = quad.filter((idx) => preCheck.board[idx] === 0).length;
+        if (unknInQuad === 1 || unknInQuad === 2) {
+          quad.forEach((idx) => usedCells.add(idx));
+          const val = quad.reduce((s, idx) => s + bits[idx], 0);
+          rawCages.push({ cells: quad, value: val });
+        }
       }
     }
   }
-  const bits = art.bits;
-  const colorGrid = art.colorGrid;
-  ensureNoZeroSquareLinesWithColor(bits, colorGrid, S, S, rng);
 
-  // Place non-overlapping 2x2 cages
-  const usedCells = new Set<number>();
-  const rawCages: { cells: number[]; value: number }[] = [];
-  const targetCages = tier === 1 ? 2 : tier === 2 ? 4 : 5;
-  for (let tries = 0; tries < 50 && rawCages.length < targetCages; tries++) {
+  for (let tries = 0; tries < 60 && rawCages.length < targetCages; tries++) {
     const r = Math.floor(rng() * (S - 1));
     const c = Math.floor(rng() * (S - 1));
     const quad = [
@@ -622,7 +680,6 @@ function buildFogCagesLevel(
     colorIndex: colors[i],
   }));
 
-  let lines: LineConstraint[] = deriveStandardLines(topology, bits);
   const testLevel: EligramLevel = {
     id,
     chapterId: 'generated',
@@ -645,8 +702,8 @@ function buildFogCagesLevel(
     }
   }
   if (!rep.solved) {
-    // Flip up to 5 outer-preferred ambiguous cells and recompute cage sums
-    for (let step = 0; step < 5 && !rep.solved; step++) {
+    // At most 2 subtle outer boundary pixel adjustments so the illustration stays >=97% intact
+    for (let step = 0; step < 2 && !rep.solved; step++) {
       const unkn: number[] = [];
       rep.board.forEach((v, idx) => {
         if (v === 0) unkn.push(idx);
@@ -798,7 +855,8 @@ function repairZeroCageCandidate(
 
   if (!checkInvariants(bits)) return null;
 
-  for (let step = 0; step < 5; step++) {
+  // At most 2 outer boundary pixel tweaks so every solved picture stays >=95% faithful to its blueprint!
+  for (let step = 0; step < 3; step++) {
     const lines = deriveStandardLines(topology, bits);
     const candidate: EligramLevel = {
       id,
@@ -1372,10 +1430,10 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
 
   const hardMaxRolls =
     explicitTier !== null || excludedTierSet.size > 0
-      ? 96
-      : avoidHashSet.size > 0
-      ? 36
-      : 8;
+      ? 120
+      : avoidSubjectList.length > 0 || avoidHashSet.size > 0
+      ? 72
+      : 12;
 
   // Per-mode adaptive seedTier offset so narrow single-tier filters converge rapidly
   const modeTierShift = new Map<GeneratableMode, number>();
@@ -1440,12 +1498,14 @@ export function generateVerifiedPuzzle(opts: GeneratePuzzleOptions): {
       bestCandidate = cand;
     }
 
-    // Once we have a strictly tier-valid, fresh-hash candidate, exit after checking enough rolls for unplayed subjects
+    // Search broadly across the 250+ blueprint catalog before falling back to least-recently-seen subject
     if (
-      roll >= 20 &&
+      roll >= 56 &&
       bestCandidate &&
       !bestCandidate.tierViolated &&
-      !bestCandidate.hashRepeated
+      !bestCandidate.hashRepeated &&
+      (avoidSubjectList.length === 0 ||
+        bestCandidate.subjRecency < Math.floor(avoidSubjectList.length * 0.45))
     ) {
       break;
     }

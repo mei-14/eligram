@@ -32,6 +32,7 @@ import {
 } from '../puzzleGenerator';
 import {
   ALL_PIXEL_BLUEPRINTS,
+  HEX_NATIVE_BLUEPRINTS,
   SINGLE_ISLAND_BLUEPRINTS,
 } from '../pixelArtBlueprints';
 
@@ -684,11 +685,39 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     expect(gentleDualOnly.level.difficulty.maxTier).toBe(1);
   });
 
-  it('audits all curated pixel-art & single-island blueprints and verifies recognizable multi-color Unlimited reveals', () => {
-    expect(ALL_PIXEL_BLUEPRINTS.length).toBeGreaterThanOrEqual(70);
-    expect(SINGLE_ISLAND_BLUEPRINTS.length).toBeGreaterThanOrEqual(18);
+  it('audits all curated pixel-art, native-hex & single-island blueprints and verifies recognizable multi-color Unlimited reveals', () => {
+    expect(ALL_PIXEL_BLUEPRINTS.length).toBeGreaterThanOrEqual(150);
+    expect(SINGLE_ISLAND_BLUEPRINTS.length).toBeGreaterThanOrEqual(60);
+    expect(HEX_NATIVE_BLUEPRINTS.length).toBeGreaterThanOrEqual(30);
 
     const knownBaseTitles = new Set<string>();
+
+    for (const hbp of HEX_NATIVE_BLUEPRINTS) {
+      knownBaseTitles.add(hbp.title);
+      const R = hbp.radius;
+      expect(hbp.rows.length, `Hex blueprint ${hbp.id} row count`).toBe(
+        2 * R - 1
+      );
+      let filledCount = 0;
+      hbp.rows.forEach((rawRow, idx) => {
+        const r = idx - (R - 1);
+        const expectedLen = 2 * R - 1 - Math.abs(r);
+        const stripped = rawRow.replace(/\s+/g, '');
+        expect(
+          stripped.length,
+          `Hex blueprint ${hbp.id} row r=${r} width`
+        ).toBe(expectedLen);
+        for (const ch of stripped) {
+          expect(['.', '1', '2', '3']).toContain(ch);
+          if (ch !== '.') filledCount++;
+        }
+      });
+      expect(
+        filledCount,
+        `Hex blueprint ${hbp.id} must not be empty`
+      ).toBeGreaterThan(5);
+      expect(hbp.colorways.length).toBeGreaterThanOrEqual(1);
+    }
 
     for (const bp of ALL_PIXEL_BLUEPRINTS) {
       knownBaseTitles.add(bp.title);
@@ -805,8 +834,8 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
     const seenHashes: string[] = [];
     const seenSubjects: string[] = [];
 
-    // Simulate 25 consecutive Unlimited boards across runs (Random Mix)
-    for (let i = 0; i < 25; i++) {
+    // Simulate 60 consecutive Unlimited boards across runs (Random Mix) — zero hash or subject repeats!
+    for (let i = 0; i < 60; i++) {
       const gen = generateVerifiedPuzzle({
         kind: 'unlimited',
         mode: 'random',
@@ -823,7 +852,7 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       seenSubjects.push(subj);
 
       // Replaying via shared seedCode reproduces the exact same board even with history populated
-      if (i === 0 || i === 12) {
+      if (i === 0 || i === 25) {
         const replayed = generateVerifiedPuzzle({
           kind: 'unlimited',
           seedCode: gen.seedCode,
@@ -833,6 +862,49 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
         expect(replayed.level.solutionHash).toBe(gen.level.solutionHash);
       }
     }
+
+    // Verify 12 consecutive Hex T5 puzzles have intact, connected interior illustrations (not shredded dots!)
+    const hexT5Hashes: string[] = [];
+    const hexT5Subjects: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const hexT5 = generateVerifiedPuzzle({
+        kind: 'unlimited',
+        mode: 'hex',
+        tier: 'random',
+        excludedTiers: [1, 2, 3, 4],
+        avoidHashes: hexT5Hashes,
+        avoidSubjects: hexT5Subjects,
+      });
+      expect(hexT5.level.difficulty.maxTier).toBe(5);
+      expect(hexT5.level.topology.kind).toBe('hex');
+      if (hexT5.level.topology.kind === 'hex') {
+        expect(hexT5.level.topology.radius).toBeGreaterThanOrEqual(7);
+      }
+      const graph = buildTopologyGraph(hexT5.level.topology);
+      const bits = hexT5.level.unlimitedMeta!.solutionBits;
+      const interiorFilled = graph.coords.filter((c) => {
+        const dist = Math.max(
+          Math.abs(c.q ?? 0),
+          Math.abs(c.r),
+          Math.abs(-(c.q ?? 0) - c.r)
+        );
+        return dist <= 4 && bits[c.index] === 1;
+      });
+      expect(interiorFilled.length).toBeGreaterThanOrEqual(14);
+      const connectedInterior = interiorFilled.filter((c) =>
+        graph.neighbors[c.index].some((nb) => bits[nb] === 1)
+      );
+      // At least 85% of interior subject cells must connect to adjacent subject cells (zero Swiss-cheese shredding!)
+      expect(
+        connectedInterior.length / interiorFilled.length
+      ).toBeGreaterThanOrEqual(0.85);
+
+      hexT5Hashes.push(hexT5.level.solutionHash);
+      if (hexT5.level.unlimitedMeta?.subjectKey) {
+        hexT5Subjects.push(hexT5.level.unlimitedMeta.subjectKey);
+      }
+    }
+    expect(new Set(hexT5Subjects).size).toBe(12);
 
     // Even when locked to a single mode & higher tiers (e.g. Single Island T3..T5), 14 consecutive boards never repeat a hash
     const narrowHashes: string[] = [];

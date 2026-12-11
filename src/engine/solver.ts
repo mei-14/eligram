@@ -559,9 +559,10 @@ export function computeHumanDifficulty(
   }
   const avgTokens = tokLines > 0 ? tokSum / tokLines : 1;
 
+  const isHex = level.topology.kind === 'hex';
   let score = 0;
-  if (N >= 400) score += 32;
-  else if (N >= 225) score += 22;
+  if (N >= 400 || (isHex && N >= 165)) score += 32;
+  else if (N >= 225 || (isHex && N >= 125)) score += 24;
   else if (N >= 100) score += 12;
   else if (N >= 60) score += 5;
 

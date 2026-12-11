@@ -978,28 +978,22 @@ const ch2_9_nautilus = (() => {
 
 const ch2_10_phoenix_crest = (() => {
   const topology: TopologySpec = { kind: 'hex', radius: 6 };
-  const graph = buildTopologyGraph(topology);
-  const bits = graph.coords.map((c) => {
-    if (c.r === -5 && (c.q === 2 || c.q === 3)) return 1;
-    if (c.r === -4 && (c.q === 1 || c.q === 2)) return 1;
-    if (c.s === 0 && c.r >= -3 && c.r <= 2) return 1;
-    if (c.r === -1 && (c.q === 0 || c.q === 2)) return 1;
-    if (c.r === 0 && (c.q === -1 || c.q === 1)) return 1;
-    if (c.r === -3 && (c.q === -2 || c.q === -1 || c.q === 4 || c.q === 5)) return 1;
-    if (c.r === -2 && (c.q === -3 || c.q === -1 || c.q === 3 || c.q === 5)) return 1;
-    if (c.r === -1 && (c.q === -4 || c.q === -2 || c.q === 3 || c.q === 4)) return 1;
-    if (c.r === 0 && (c.q === -4 || c.q === 4)) return 1;
-    if (c.r === 3 && (c.q === -4 || c.q === -2 || c.q === 0)) return 1;
-    if (c.r === 4 && (c.q === -4 || c.q === -2 || c.q === 0)) return 1;
-    if (c.r === 5 && (c.q === -5 || c.q === -2)) return 1;
-    return 0;
-  });
-  const colorGrid = graph.coords.map((c, i) => {
-    if (!bits[i]) return 0;
-    if (c.r <= -4) return 1; // Golden crown
-    if (c.r >= 3) return 3; // Crimson tail plumes
-    return Math.abs(c.s!) <= 1 ? 1 : 2; // Core vs flame pinions
-  });
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '     . . y y . .',
+      '    o . . y . . o',
+      '   o o . y y . o o',
+      '  o o . o y o . o o',
+      ' o o o o y y o o o o',
+      '. o o . o y o . o o .',
+      ' . o . . o y . . o .',
+      '  . . . r y r . . .',
+      '   . . r . r . r .',
+      '    . r . r . r .',
+      '     r . . r . r',
+    ],
+    { '.': 0, y: 1, o: 2, r: 3 }
+  );
   return buildVerifiedLevel({
     id: 'ch2_phoenix_crest',
     chapterId: 'ch2_hex',
@@ -1009,7 +1003,7 @@ const ch2_10_phoenix_crest = (() => {
     reveal: {
       title: 'Solar Phoenix Crest',
       collection: 'Honeycomb Prism',
-      subtitle: 'Serrated firebird pinions & trailing plumes across 91 hexes',
+      subtitle: 'Outspread firebird wings & trailing crimson plumes across 91 hexes',
       palette: ['#1C1917', '#FACC15', '#F97316', '#E11D48'],
       colorGrid,
     },
@@ -1018,25 +1012,24 @@ const ch2_10_phoenix_crest = (() => {
 
 const ch2_11_stained_rose = (() => {
   const topology: TopologySpec = { kind: 'hex', radius: 7 };
-  const graph = buildTopologyGraph(topology);
-  const bits = graph.coords.map((c) => {
-    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
-    if (dist === 0) return 1;
-    if (dist === 2 && (c.q === 0 || c.r === 0 || c.s === 0)) return 1;
-    if (dist === 4 && c.q !== 0 && c.r !== 0 && c.s !== 0) return 1;
-    if (dist === 6 && (Math.abs(c.q!) === 3 || Math.abs(c.r) === 3 || Math.abs(c.s!) === 3)) return 1;
-    if (c.r === -5 && (c.q === 2 || c.q === 3)) return 1;
-    if (c.r === 5 && c.q === -2) return 1;
-    if (c.q === -5 && c.r === 2) return 1;
-    return 0;
-  });
-  const colorGrid = graph.coords.map((c, i) => {
-    if (!bits[i]) return 0;
-    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
-    if (dist <= 2) return 1; // Sunburst center
-    if (dist <= 4) return 2; // Rose petals
-    return 3; // Sapphire outer tracery
-  });
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '      b b . . . b b',
+      '     b . . . . . . b',
+      '    . . r r . r r . .',
+      '   . . r r . . . r r .',
+      '  b . . r r . r r . . b',
+      ' . . r r . y y . r r . .',
+      'b . . r r y . y r r . . b',
+      ' . . r r . y y . r r . .',
+      '  b . . r r . r r . . b',
+      '   . . r r . . . r r .',
+      '    . . r r . r r . .',
+      '     b . . . . . . b',
+      '      b b . . . b b',
+    ],
+    { '.': 0, y: 1, r: 2, b: 3 }
+  );
   return buildVerifiedLevel({
     id: 'ch2_stained_rose',
     chapterId: 'ch2_hex',
@@ -1046,7 +1039,7 @@ const ch2_11_stained_rose = (() => {
     reveal: {
       title: 'Cathedral Prism Rose',
       collection: 'Honeycomb Prism',
-      subtitle: '127-hex Gothic stained-glass mandala solved by 3-axis crossfire',
+      subtitle: 'Six-petaled crimson rose blossom framed in sapphire stained glass',
       palette: ['#0F172A', '#FDE047', '#F43F5E', '#38BDF8'],
       colorGrid,
     },
@@ -1055,30 +1048,24 @@ const ch2_11_stained_rose = (() => {
 
 const ch2_12_astral_dragon = (() => {
   const topology: TopologySpec = { kind: 'hex', radius: 7 };
-  const graph = buildTopologyGraph(topology);
-  const bits = graph.coords.map((c) => {
-    if (c.r === -6 && (c.q === 2 || c.q === 5)) return 1;
-    if (c.r === -5 && (c.q === 0 || c.q === 3 || c.q === 5)) return 1;
-    if (c.r === -4 && (c.q === -2 || c.q === 1 || c.q === 2 || c.q === 6)) return 1;
-    if (c.r === -3 && (c.q === -3 || c.q === 2 || c.q === 4)) return 1;
-    if (c.r === -2 && (c.q === -4 || c.q === -1 || c.q === 3 || c.q === 5)) return 1;
-    if (c.r === -1 && (c.q === -5 || c.q === -2 || c.q === 1 || c.q === 4)) return 1;
-    if (c.r === 0 && (c.q === -6 || c.q === -3 || c.q === 0 || c.q === 2 || c.q === 6)) return 1;
-    if (c.r === 1 && (c.q === -4 || c.q === -1 || c.q === 2 || c.q === 4)) return 1;
-    if (c.r === 2 && (c.q === -5 || c.q === -2 || c.q === 1 || c.q === 3)) return 1;
-    if (c.r === 3 && (c.q === -3 || c.q === -1 || c.q === 2)) return 1;
-    if (c.r === 4 && (c.q === -5 || c.q === -2 || c.q === 0 || c.q === 2)) return 1;
-    if (c.r === 5 && (c.q === -4 || c.q === -1 || c.q === 1)) return 1;
-    if (c.r === 6 && (c.q === -5 || c.q === -2)) return 1;
-    return 0;
-  });
-  const colorGrid = graph.coords.map((c, i) => {
-    if (!bits[i]) return 0;
-    const dist = Math.max(Math.abs(c.q!), Math.abs(c.r), Math.abs(c.s!));
-    if (c.q === 0 && c.r === 0) return 1; // Central wish pearl
-    if (dist === 6) return 1; // Starlight nodes
-    return c.r <= 0 ? 2 : 3; // Celestial jade & violet dragon scales
-  });
+  const { bits, colorGrid } = parseAsciiArt(
+    [
+      '      y y . . . y y',
+      '     y . . y . j . y',
+      '    . . . j y . j j .',
+      '   . . j j . j j . . .',
+      '  y . . j j . . . . . y',
+      ' . . . j . y . j j . . .',
+      'y . . j v . y . . v j . y',
+      ' . . . v v . . . v v . .',
+      '  y . . v v . . v v . y',
+      '   . . . . v v . v . .',
+      '    . . . y . y . . .',
+      '     y . . . . . . y',
+      '      y y . . . y y',
+    ],
+    { '.': 0, y: 1, j: 2, v: 3 }
+  );
   return buildVerifiedLevel({
     id: 'ch2_astral_dragon',
     chapterId: 'ch2_hex',
@@ -1088,7 +1075,7 @@ const ch2_12_astral_dragon = (() => {
     reveal: {
       title: 'Constellation Wyrm',
       collection: 'Honeycomb Prism (127-Hex Grandmaster)',
-      subtitle: 'Star-linked dragon coiling around a 127-cell hexagonal sky',
+      subtitle: 'Coiling sky dragon guarding a golden wish pearl across 127 hexes',
       palette: ['#090D16', '#FEF08A', '#2DD4BF', '#A855F7'],
       colorGrid,
     },
