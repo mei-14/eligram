@@ -692,6 +692,49 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
 
     const knownBaseTitles = new Set<string>();
 
+    const assertHighContrastColorways = (
+      bpId: string,
+      rows: string[],
+      colorways: { palette: [string, string, string, string] }[]
+    ) => {
+      const usedDigits = new Set<number>();
+      for (const r of rows) {
+        for (const ch of r) {
+          if (ch === '1' || ch === '2' || ch === '3') usedDigits.add(Number(ch));
+        }
+      }
+      const toRgb = (hex: string): [number, number, number] => {
+        const n = parseInt(hex.replace('#', ''), 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      };
+      const lum = ([r, g, b]: [number, number, number]) => {
+        const f = (v: number) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      colorways.forEach((cw, cwIdx) => {
+        const bgRgb = toRgb(cw.palette[0]);
+        const bgLum = lum(bgRgb);
+        for (const d of usedDigits) {
+          const fgRgb = toRgb(cw.palette[d]);
+          const fgLum = lum(fgRgb);
+          const cr =
+            (Math.max(bgLum, fgLum) + 0.05) / (Math.min(bgLum, fgLum) + 0.05);
+          const dist = Math.hypot(
+            bgRgb[0] - fgRgb[0],
+            bgRgb[1] - fgRgb[1],
+            bgRgb[2] - fgRgb[2]
+          );
+          expect(
+            cr >= 1.38 || dist >= 70,
+            `Blueprint ${bpId} cw#${cwIdx} color[${d}]=${cw.palette[d]} must contrast clearly against bg=${cw.palette[0]} (cr=${cr.toFixed(2)}, dist=${dist.toFixed(0)})`
+          ).toBe(true);
+        }
+      });
+    };
+
     for (const hbp of HEX_NATIVE_BLUEPRINTS) {
       knownBaseTitles.add(hbp.title);
       const R = hbp.radius;
@@ -717,6 +760,7 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
         `Hex blueprint ${hbp.id} must not be empty`
       ).toBeGreaterThan(5);
       expect(hbp.colorways.length).toBeGreaterThanOrEqual(1);
+      assertHighContrastColorways(hbp.id, hbp.rows, hbp.colorways);
     }
 
     for (const bp of ALL_PIXEL_BLUEPRINTS) {
@@ -734,10 +778,12 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
         4
       );
       expect(bp.colorways.length).toBeGreaterThanOrEqual(1);
+      assertHighContrastColorways(bp.id, bp.rows, bp.colorways);
     }
 
     for (const ibp of SINGLE_ISLAND_BLUEPRINTS) {
       knownBaseTitles.add(ibp.title);
+      assertHighContrastColorways(ibp.id, ibp.rows, ibp.colorways);
       expect(ibp.rows.length, `Island blueprint ${ibp.id} row count`).toBe(
         ibp.size
       );
@@ -882,22 +928,15 @@ describe('Eligram 5-Tier Zero-Guess Solver & 7-Chapter Campaign Audit', () => {
       }
       const graph = buildTopologyGraph(hexT5.level.topology);
       const bits = hexT5.level.unlimitedMeta!.solutionBits;
-      const interiorFilled = graph.coords.filter((c) => {
-        const dist = Math.max(
-          Math.abs(c.q ?? 0),
-          Math.abs(c.r),
-          Math.abs(-(c.q ?? 0) - c.r)
-        );
-        return dist <= 4 && bits[c.index] === 1;
-      });
-      expect(interiorFilled.length).toBeGreaterThanOrEqual(14);
-      const connectedInterior = interiorFilled.filter((c) =>
+      const allFilled = graph.coords.filter((c) => bits[c.index] === 1);
+      expect(allFilled.length).toBeGreaterThanOrEqual(18);
+      const connectedAll = allFilled.filter((c) =>
         graph.neighbors[c.index].some((nb) => bits[nb] === 1)
       );
-      // At least 85% of interior subject cells must connect to adjacent subject cells (zero Swiss-cheese shredding!)
+      // Across ALL filled cells (including outer rings), >=88% must connect cleanly (zero floating rim dots or Swiss-cheese shredding!)
       expect(
-        connectedInterior.length / interiorFilled.length
-      ).toBeGreaterThanOrEqual(0.85);
+        connectedAll.length / allFilled.length
+      ).toBeGreaterThanOrEqual(0.88);
 
       hexT5Hashes.push(hexT5.level.solutionHash);
       if (hexT5.level.unlimitedMeta?.subjectKey) {

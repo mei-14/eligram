@@ -1014,19 +1014,19 @@ const ch2_11_stained_rose = (() => {
   const topology: TopologySpec = { kind: 'hex', radius: 7 };
   const { bits, colorGrid } = parseAsciiArt(
     [
-      '      b b . . . b b',
+      '      . b b . b b .',
       '     b . . . . . . b',
-      '    . . r r . r r . .',
+      '    b . r r . r r . b',
       '   . . r r . . . r r .',
       '  b . . r r . r r . . b',
-      ' . . r r . y y . r r . .',
-      'b . . r r y . y r r . . b',
-      ' . . r r . y y . r r . .',
+      ' b . r r . y y . r r . b',
+      '. . . r r y . y r r . . .',
+      ' b . r r . y y . r r . b',
       '  b . . r r . r r . . b',
       '   . . r r . . . r r .',
-      '    . . r r . r r . .',
+      '    b . r r . r r . b',
       '     b . . . . . . b',
-      '      b b . . . b b',
+      '      . b b . b b .',
     ],
     { '.': 0, y: 1, r: 2, b: 3 }
   );
@@ -1047,22 +1047,24 @@ const ch2_11_stained_rose = (() => {
 })();
 
 const ch2_12_astral_dragon = (() => {
-  const topology: TopologySpec = { kind: 'hex', radius: 7 };
+  const topology: TopologySpec = { kind: 'hex', radius: 8 };
   const { bits, colorGrid } = parseAsciiArt(
     [
-      '      y y . . . y y',
-      '     y . . y . j . y',
-      '    . . . j y . j j .',
-      '   . . j j . j j . . .',
-      '  y . . j j . . . . . y',
-      ' . . . j . y . j j . . .',
-      'y . . j v . y . . v j . y',
-      ' . . . v v . . . v v . .',
-      '  y . . v v . . v v . y',
-      '   . . . . v v . v . .',
-      '    . . . y . y . . .',
-      '     y . . . . . . y',
-      '      y y . . . y y',
+      '       . . . . . . . .',
+      '      . . y . . y . . .',
+      '     . . . y j j y . . .',
+      '    . . j j y j j j . . .',
+      '   . . j j j j . . . . . .',
+      '  . . . . . j y j . . . . .',
+      ' . . . . j j y j j . . . . .',
+      '. . . . j v j y . v v . . . .',
+      ' . . . j v j . y . v v . . .',
+      '  . . . v v v . . v v . . .',
+      '   . . . . v v v v v . . .',
+      '    . . . . . y y . . . .',
+      '     . . . . . y . . . .',
+      '      . . . . . . . . .',
+      '       . . . . . . . .',
     ],
     { '.': 0, y: 1, j: 2, v: 3 }
   );
@@ -1074,8 +1076,8 @@ const ch2_12_astral_dragon = (() => {
     bits,
     reveal: {
       title: 'Constellation Wyrm',
-      collection: 'Honeycomb Prism (127-Hex Grandmaster)',
-      subtitle: 'Coiling sky dragon guarding a golden wish pearl across 127 hexes',
+      collection: 'Honeycomb Prism (169-Hex Grandmaster)',
+      subtitle: 'Coiling sky dragon guarding a golden wish pearl across 169 hexes',
       palette: ['#090D16', '#FEF08A', '#2DD4BF', '#A855F7'],
       colorGrid,
     },
@@ -2871,15 +2873,15 @@ export const BUILTIN_CAMPAIGN_LEVELS: EligramLevel[] = [
   ch1_9_observatory,
   ch1_3_crane,
 
-  // Chapter 2 — Honeycomb (12: 7 Gentle, 2 Clever, 1 Tricky, 1 Expert, 1 Grandmaster)
+  // Chapter 2 — Honeycomb (12: 5 Gentle, 2 Clever, 2 Tricky, 2 Expert, 1 Grandmaster)
   ch2_1_bee,
   ch2_2_tulip,
   ch2_3_ladybug,
   ch2_4_snowflake,
   ch2_5_emerald,
   ch2_7_compass,
-  ch2_8_turtle,
   ch2_6_citrus,
+  ch2_8_turtle,
   ch2_9_nautilus,
   ch2_10_phoenix_crest,
   ch2_11_stained_rose,

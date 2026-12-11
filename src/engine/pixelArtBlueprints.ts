@@ -124,8 +124,8 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
       '.111.',
     ],
     colorways: [
-      { palette: ['#FFFBEB', '#EA580C', '#FED7AA', '#1E293B'] },
-      { palette: ['#F8FAFC', '#334155', '#E2E8F0', '#10B981'] },
+      { palette: ['#67E8F9', '#EA580C', '#FED7AA', '#1E293B'] },
+      { palette: ['#FDBA74', '#334155', '#E2E8F0', '#10B981'] },
     ],
   },
   {
@@ -200,7 +200,7 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
       '.222.',
     ],
     colorways: [
-      { palette: ['#F0FDF4', '#DC2626', '#FDE68A', '#FFFFFF'] },
+      { palette: ['#1E3A8A', '#DC2626', '#FDE68A', '#FFFFFF'] },
       { palette: ['#1E1B4B', '#8B5CF6', '#DDD6FE', '#FEF08A'] },
     ],
   },
@@ -262,8 +262,8 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
       '.1111.',
     ],
     colorways: [
-      { palette: ['#F0F9FF', '#0284C7', '#0F172A', '#BAE6FD'] },
-      { palette: ['#ECFDF5', '#10B981', '#064E3B', '#A7F3D0'], variantPrefix: 'Emerald' },
+      { palette: ['#FDBA74', '#0284C7', '#0F172A', '#BAE6FD'] },
+      { palette: ['#FDBA74', '#10B981', '#064E3B', '#A7F3D0'], variantPrefix: 'Emerald' },
     ],
   },
   {
@@ -282,7 +282,7 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
       '.1111.',
     ],
     colorways: [
-      { palette: ['#FAF8F5', '#E11D48', '#92400E', '#CBD5E1'] },
+      { palette: ['#1E3A8A', '#E11D48', '#92400E', '#CBD5E1'] },
       { palette: ['#0F172A', '#38BDF8', '#D97706', '#E2E8F0'], variantPrefix: 'Mana' },
     ],
   },
@@ -302,8 +302,8 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
       '.2232.',
     ],
     colorways: [
-      { palette: ['#F8FAFC', '#DC2626', '#FEF3C7', '#78350F'] },
-      { palette: ['#F0FDF4', '#0284C7', '#F1F5F9', '#B45309'] },
+      { palette: ['#67E8F9', '#DC2626', '#FEF3C7', '#78350F'] },
+      { palette: ['#064E3B', '#0284C7', '#F1F5F9', '#B45309'] },
     ],
   },
   {
@@ -363,7 +363,7 @@ export const COMPACT_TINY_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FFFDF9', '#E11D48', '#16A34A', '#FDA4AF'] },
-      { palette: ['#FAF5FF', '#9333EA', '#15803D', '#E9D5FF'] },
+      { palette: ['#312E81', '#9333EA', '#15803D', '#E9D5FF'] },
     ],
   },
   {
@@ -430,7 +430,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '.....11.',
     ],
     colorways: [
-      { palette: ['#FFFDF9', '#E11D48', '#15803D', '#FECDD3'] },
+      { palette: ['#67E8F9', '#E11D48', '#15803D', '#FECDD3'] },
       { palette: ['#0F172A', '#FB7185', '#4ADE80', '#FFF1F2'] },
     ],
   },
@@ -562,8 +562,8 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '.122221.',
     ],
     colorways: [
-      { palette: ['#FEF3C7', '#F8FAFC', '#1E293B', '#EF4444'] },
-      { palette: ['#ECFDF5', '#FFFFFF', '#064E3B', '#F97316'] },
+      { palette: ['#6EE7B7', '#F8FAFC', '#1E293B', '#EF4444'] },
+      { palette: ['#6EE7B7', '#FFFFFF', '#064E3B', '#F97316'] },
     ],
   },
   {
@@ -585,7 +585,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FAF8F5', '#0D9488', '#99F6E4', '#94A3B8'] },
-      { palette: ['#FFF7ED', '#C2410C', '#FED7AA', '#78716C'] },
+      { palette: ['#67E8F9', '#C2410C', '#FED7AA', '#78716C'] },
     ],
   },
   {
@@ -606,8 +606,8 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '.11.11..',
     ],
     colorways: [
-      { palette: ['#FFFBEB', '#EA580C', '#FFEDD5', '#1E293B'] },
-      { palette: ['#F8FAFC', '#334155', '#F1F5F9', '#10B981'], variantPrefix: 'Tuxedo' },
+      { palette: ['#67E8F9', '#EA580C', '#FFEDD5', '#1E293B'] },
+      { palette: ['#FDBA74', '#334155', '#F1F5F9', '#10B981'], variantPrefix: 'Tuxedo' },
     ],
   },
   {
@@ -628,8 +628,8 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '11....11',
     ],
     colorways: [
-      { palette: ['#F0FDF4', '#16A34A', '#DCFCE7', '#0F172A'] },
-      { palette: ['#ECFEFF', '#0D9488', '#CCFBF1', '#1E293B'] },
+      { palette: ['#FDBA74', '#16A34A', '#DCFCE7', '#0F172A'] },
+      { palette: ['#FDBA74', '#0D9488', '#CCFBF1', '#1E293B'] },
     ],
   },
   {
@@ -650,8 +650,8 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '........',
     ],
     colorways: [
-      { palette: ['#FFFBEB', '#FACC15', '#1E293B', '#BAE6FD'] },
-      { palette: ['#F0FDF4', '#F59E0B', '#18181B', '#E0F2FE'] },
+      { palette: ['#FDA4AF', '#FACC15', '#1E293B', '#BAE6FD'] },
+      { palette: ['#6EE7B7', '#F59E0B', '#18181B', '#E0F2FE'] },
     ],
   },
   {
@@ -694,7 +694,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '1..11..1',
     ],
     colorways: [
-      { palette: ['#1E1B4B', '#F8FAFC', '#F472B6', '#0F172A'] },
+      { palette: ['#6EE7B7', '#F8FAFC', '#F472B6', '#0F172A'] },
       { palette: ['#FAF5FF', '#8B5CF6', '#FB7185', '#FEF08A'] },
     ],
   },
@@ -738,7 +738,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '.111111.',
     ],
     colorways: [
-      { palette: ['#F0FDF4', '#DC2626', '#1E293B', '#F8FAFC'] },
+      { palette: ['#FDBA74', '#DC2626', '#1E293B', '#F8FAFC'] },
       { palette: ['#FFFBEB', '#EA580C', '#18181B', '#FEF08A'] },
     ],
   },
@@ -805,7 +805,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#0F172A', '#38BDF8', '#0284C7', '#E0F2FE'] },
-      { palette: ['#FAF5FF', '#EC4899', '#BE185D', '#FCE7F3'], variantPrefix: 'Ruby' },
+      { palette: ['#064E3B', '#EC4899', '#BE185D', '#FCE7F3'], variantPrefix: 'Ruby' },
     ],
   },
   {
@@ -870,7 +870,7 @@ export const MEDIUM_8_BLUEPRINTS: PixelBlueprint[] = [
       '.11.....',
     ],
     colorways: [
-      { palette: ['#FAF5FF', '#7C3AED', '#EC4899', '#DDD6FE'] },
+      { palette: ['#064E3B', '#7C3AED', '#EC4899', '#DDD6FE'] },
       { palette: ['#0F172A', '#38BDF8', '#F472B6', '#E0F2FE'] },
     ],
   },
@@ -931,18 +931,18 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     category: 'fruit_food',
     size: 10,
     backdrop: 'meadow',
-    canFlipX: true,
+    canFlipX: false,
     rows: [
-      '..2..2..2.',
-      '...22222..',
-      '..2222222.',
-      '...22222..',
-      '..1131311.',
-      '.131131131',
-      '.113113111',
-      '.131131131',
-      '..1131311.',
-      '...11111..',
+      '.2..22..2.',
+      '..222222..',
+      '.2.2222.2.',
+      '...2222...',
+      '..113311..',
+      '.13111131.',
+      '.11311311.',
+      '.13111131.',
+      '..113311..',
+      '...1111...',
     ],
     colorways: [
       { palette: ['#FFFDF9', '#F59E0B', '#15803D', '#92400E'] },
@@ -1018,7 +1018,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FFFDF9', '#FDE68A', '#F9A8D4', '#E11D48'] },
-      { palette: ['#FAF5FF', '#92400E', '#F8FAFC', '#F43F5E'], variantPrefix: 'Chocolate' },
+      { palette: ['#1E3A8A', '#92400E', '#F8FAFC', '#F43F5E'], variantPrefix: 'Chocolate' },
     ],
   },
   {
@@ -1042,7 +1042,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FAF8F5', '#0D9488', '#0F766E', '#99F6E4'] },
-      { palette: ['#FFF1F2', '#E11D48', '#9F1239', '#FECDD3'] },
+      { palette: ['#064E3B', '#E11D48', '#9F1239', '#FECDD3'] },
     ],
   },
   {
@@ -1117,8 +1117,8 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '..33..33..',
     ],
     colorways: [
-      { palette: ['#ECFEFF', '#1E293B', '#F8FAFC', '#F97316'] },
-      { palette: ['#EFF6FF', '#312E81', '#FFFFFF', '#F59E0B'] },
+      { palette: ['#6EE7B7', '#1E293B', '#F8FAFC', '#F97316'] },
+      { palette: ['#6EE7B7', '#312E81', '#FFFFFF', '#F59E0B'] },
     ],
   },
   {
@@ -1165,8 +1165,8 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '..11..11..',
     ],
     colorways: [
-      { palette: ['#F0FDF4', '#F8FAFC', '#F472B6', '#1E293B'] },
-      { palette: ['#FFFBEB', '#D6D3D1', '#FB7185', '#0F172A'] },
+      { palette: ['#6EE7B7', '#F8FAFC', '#F472B6', '#1E293B'] },
+      { palette: ['#1E3A8A', '#D6D3D1', '#FB7185', '#0F172A'] },
     ],
   },
   {
@@ -1213,7 +1213,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '.33..33...',
     ],
     colorways: [
-      { palette: ['#FFFBEB', '#EA580C', '#FFF7ED', '#1E293B'] },
+      { palette: ['#6EE7B7', '#EA580C', '#FFF7ED', '#1E293B'] },
       { palette: ['#0F172A', '#F97316', '#F8FAFC', '#334155'] },
     ],
   },
@@ -1238,7 +1238,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FFFDF9', '#92400E', '#FDE68A', '#1E293B'] },
-      { palette: ['#FDF2F8', '#BE185D', '#FCE7F3', '#1E1B4B'], variantPrefix: 'Berry' },
+      { palette: ['#6EE7B7', '#BE185D', '#FCE7F3', '#1E1B4B'], variantPrefix: 'Berry' },
     ],
   },
   {
@@ -1261,7 +1261,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '3.33.33.33',
     ],
     colorways: [
-      { palette: ['#ECFEFF', '#0284C7', '#E0F2FE', '#38BDF8'] },
+      { palette: ['#064E3B', '#0284C7', '#E0F2FE', '#38BDF8'] },
       { palette: ['#0F172A', '#6366F1', '#E0E7FF', '#2DD4BF'] },
     ],
   },
@@ -1286,7 +1286,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#F0FDF4', '#D97706', '#84CC16', '#FEF08A'] },
-      { palette: ['#FAF5FF', '#EC4899', '#FDBA74', '#FCE7F3'] },
+      { palette: ['#064E3B', '#EC4899', '#FDBA74', '#FCE7F3'] },
     ],
   },
   {
@@ -1434,7 +1434,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#0F172A', '#6D28D9', '#E2E8F0', '#FACC15'] },
-      { palette: ['#FAF8F5', '#1D4ED8', '#CBD5E1', '#F59E0B'] },
+      { palette: ['#064E3B', '#1D4ED8', '#CBD5E1', '#F59E0B'] },
     ],
   },
   {
@@ -1485,7 +1485,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '3.........',
     ],
     colorways: [
-      { palette: ['#FAF8F5', '#94A3B8', '#D97706', '#E0F2FE'] },
+      { palette: ['#064E3B', '#94A3B8', '#D97706', '#E0F2FE'] },
       { palette: ['#0F172A', '#38BDF8', '#FACC15', '#FFFFFF'], variantPrefix: 'Crystal' },
     ],
   },
@@ -1558,7 +1558,7 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     ],
     colorways: [
       { palette: ['#FAF8F5', '#334155', '#94A3B8', '#38BDF8'] },
-      { palette: ['#FFFBEB', '#92400E', '#D6D3D1', '#F43F5E'] },
+      { palette: ['#1E3A8A', '#92400E', '#D6D3D1', '#F43F5E'] },
     ],
   },
   {
@@ -1629,8 +1629,8 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '..222.....',
     ],
     colorways: [
-      { palette: ['#EFF6FF', '#0284C7', '#78350F', '#BAE6FD'] },
-      { palette: ['#FFF1F2', '#E11D48', '#334155', '#FECDD3'] },
+      { palette: ['#FDBA74', '#0284C7', '#78350F', '#BAE6FD'] },
+      { palette: ['#67E8F9', '#E11D48', '#334155', '#FECDD3'] },
     ],
   },
   {
@@ -1739,22 +1739,22 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
     backdrop: 'sea',
     canFlipX: true,
     rows: [
-      '....2222....',
-      '...233332...',
-      '..3.2332.3..',
-      '....2222....',
+      '.....11.....',
       '....1111....',
+      '33..2332..33',
+      '333.2332.333',
+      '...222222...',
+      '....1111....',
+      '....2332....',
+      '...111111...',
       '...222222...',
       '...113311...',
-      '...222222...',
-      '..11111111..',
-      '..22233222..',
-      '.1111331111.',
-      '333333333333',
+      '.2222222222.',
+      '22.22..22.22',
     ],
     colorways: [
-      { palette: ['#ECFEFF', '#DC2626', '#F8FAFC', '#0284C7'] },
-      { palette: ['#0C4A6E', '#EF4444', '#F1F5F9', '#FACC15'] },
+      { palette: ['#082F49', '#EF4444', '#F8FAFC', '#FACC15'] },
+      { palette: ['#0F172A', '#DC2626', '#E2E8F0', '#FDE047'] },
     ],
   },
   {
@@ -1805,8 +1805,8 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '..1111111...',
     ],
     colorways: [
-      { palette: ['#FAF8F5', '#CBD5E1', '#334155', '#84CC16'] },
-      { palette: ['#0F172A', '#7C3AED', '#1E1B4B', '#2DD4BF'] },
+      { palette: ['#FDBA74', '#CBD5E1', '#334155', '#84CC16'] },
+      { palette: ['#FFFDF9', '#7C3AED', '#1E1B4B', '#2DD4BF'] },
     ],
   },
 
@@ -1879,8 +1879,8 @@ export const DETAILED_BLUEPRINTS: PixelBlueprint[] = [
       '.11111111.',
     ],
     colorways: [
-      { palette: ['#1E293B', '#F8FAFC', '#0F172A', '#EF4444'] },
-      { palette: ['#DBEAFE', '#FFFFFF', '#1E3A8A', '#F97316'] },
+      { palette: ['#6EE7B7', '#F8FAFC', '#0F172A', '#EF4444'] },
+      { palette: ['#6EE7B7', '#FFFFFF', '#1E3A8A', '#F97316'] },
     ],
   },
   {
@@ -2759,15 +2759,12 @@ function parseRowChar(ch: string): 0 | 1 | 2 | 3 {
 
 /**
  * Renders a curated blueprint centered onto a target S x S square canvas at 1:1 native
- * crispness without overwriting sprite pixels or scattering random glitch dots.
- * When `medallionFrame` is set on larger Grandmaster canvases (slack >= 4), adds a
- * clean symmetric 1px decorative picture frame separated from the art by an empty halo.
+ * crispness without overwriting sprite pixels or adding fake border/margin dots.
  */
 export function rasterizeSquareBlueprint(
   bp: PixelBlueprint,
   targetSize: number,
-  rng: () => number,
-  opts?: { medallionFrame?: boolean }
+  rng: () => number
 ): {
   subjectId: string;
   title: string;
@@ -2789,14 +2786,8 @@ export function rasterizeSquareBlueprint(
 
   const B = bp.size;
   const slack = Math.max(0, S - B);
-  const baseOff = Math.floor(slack / 2);
-  // Keep subject visually centered (at most ±1 cell shift when slack >= 3 and not framed)
-  const nudgeR =
-    !opts?.medallionFrame && slack >= 3 ? Math.floor(rng() * 3) - 1 : 0;
-  const nudgeC =
-    !opts?.medallionFrame && slack >= 3 ? Math.floor(rng() * 3) - 1 : 0;
-  const offR = Math.max(0, Math.min(slack, baseOff + nudgeR));
-  const offC = Math.max(0, Math.min(slack, baseOff + nudgeC));
+  const offR = Math.floor(slack / 2);
+  const offC = Math.floor(slack / 2);
 
   for (let r = 0; r < B && r + offR < S; r++) {
     const rowStr = bp.rows[r] || '';
@@ -2809,42 +2800,6 @@ export function rasterizeSquareBlueprint(
         const idx = (r + offR) * S + (c + offC);
         bits[idx] = 1;
         colorGrid[idx] = val;
-      }
-    }
-  }
-
-  // Clean symmetric Polaroid/cameo 1px border frame on Grandmaster canvases (e.g. 16x16 in 20x20, 14x14 in 18x18)
-  // Leaves a clean 1-cell empty halo around the illustration so the subject silhouette stays 100% pure!
-  if (opts?.medallionFrame && slack >= 4) {
-    const cornerSpan = S >= 20 ? 6 : 5;
-    const frameColor: 2 | 3 = bp.backdrop === 'cozy' ? 2 : 3;
-    for (let k = 0; k < cornerSpan; k++) {
-      // Top & bottom border molding
-      for (const r of [0, S - 1]) {
-        for (const c of [k, S - 1 - k]) {
-          bits[r * S + c] = 1;
-          colorGrid[r * S + c] = frameColor;
-        }
-      }
-      // Left & right border molding
-      for (const c of [0, S - 1]) {
-        for (const r of [k, S - 1 - k]) {
-          bits[r * S + c] = 1;
-          colorGrid[r * S + c] = frameColor;
-        }
-      }
-    }
-    // Subtle symmetric corner inner miter dots at (1,1), (1,S-2), (S-2,1), (S-2,S-2)
-    // so halo lines r=1, r=S-2, c=1, c=S-2 are never trivial '0' lines while staying clear of the centered art
-    for (const [mr, mc] of [
-      [1, 1],
-      [1, S - 2],
-      [S - 2, 1],
-      [S - 2, S - 2],
-    ]) {
-      if (!coreMask[mr * S + mc]) {
-        bits[mr * S + mc] = 1;
-        colorGrid[mr * S + mc] = frameColor;
       }
     }
   }
@@ -3146,14 +3101,16 @@ export function rasterizeDualBlueprint(
 }
 
 /**
- * Picks a 1:1 cell-exact native Honeycomb Hex blueprint for `radius`, prioritizing unplayed subjects.
+ * Picks a 1:1 cell-exact native Honeycomb Hex blueprint for `radius` (or `radius - 1`
+ * centered inside a 1-hex sky margin on R=8), prioritizing unplayed subjects.
  */
 export function pickNativeHexBlueprint(
   radius: number,
   rng: () => number,
   avoidSubjects?: ReadonlySet<string>
 ): HexNativeBlueprint | null {
-  const exact = HEX_NATIVE_BLUEPRINTS.filter((b) => b.radius === radius);
+  const targetR = radius >= 8 ? 7 : radius;
+  const exact = HEX_NATIVE_BLUEPRINTS.filter((b) => b.radius === targetR);
   if (exact.length === 0) return null;
   if (avoidSubjects && avoidSubjects.size > 0) {
     const fresh = exact.filter((b) => !avoidSubjects.has(b.id));
@@ -3165,7 +3122,9 @@ export function pickNativeHexBlueprint(
 }
 
 /**
- * Renders a 1:1 cell-exact `HexNativeBlueprint` directly onto `coords` with zero projection distortion.
+ * Renders a 1:1 cell-exact `HexNativeBlueprint` centered directly onto `coords`
+ * (supports centering an R=7 native blueprint inside an R=8 board with a clean sky margin,
+ * and NEVER adds floating outer rim dots!).
  */
 export function rasterizeNativeHexBlueprint(
   hbp: HexNativeBlueprint,
@@ -3181,7 +3140,7 @@ export function rasterizeNativeHexBlueprint(
   const cw = hbp.colorways[Math.floor(rng() * hbp.colorways.length)];
   const flipX = hbp.canFlipX ? rng() < 0.5 : false;
   const fullTitle = cw.variantPrefix
-    ? `${cw.variantPrefix} ${hbp.title}`
+    ? `${cw.variantPrefix} ${bpTitle(hbp.title)}`
     : hbp.title;
 
   const lim = hbp.radius - 1;
@@ -3190,36 +3149,19 @@ export function rasterizeNativeHexBlueprint(
   const colorGrid = new Array(coords.length).fill(0);
 
   for (const c of coords) {
-    const rowIdx = c.r + lim;
+    const q = c.q ?? 0;
+    const r = c.r;
+    const s = -q - r;
+    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) > lim) continue;
+    const rowIdx = r + lim;
     const rowStr = strippedRows[rowIdx] || '';
-    const minQ = Math.max(-lim, -lim - c.r);
-    const colIdx = (c.q ?? 0) - minQ;
+    const minQ = Math.max(-lim, -lim - r);
+    const colIdx = q - minQ;
     const srcCol = flipX ? rowStr.length - 1 - colIdx : colIdx;
     const val = parseRowChar(rowStr[srcCol] || '.');
     if (val !== 0) {
       bits[c.index] = 1;
       colorGrid[c.index] = val;
-    }
-  }
-
-  // On R=7 Grandmaster native hex illustrations, apply the complete 6-fold cameo rim on `hexDist === 6`
-  // so no perimeter halo line is a trivial '0' line while leaving the interior art 100% intact!
-  if (hbp.radius === 7) {
-    const mid = Math.floor(lim / 2);
-    for (const c of coords) {
-      const q = c.q ?? 0;
-      const r = c.r;
-      const s = -q - r;
-      if (Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) !== lim) continue;
-      let pos = -r;
-      if (r === -lim) pos = q;
-      else if (q === lim) pos = r + lim;
-      else if (s === -lim) pos = r;
-      else if (r === lim) pos = -q;
-      else if (q === -lim) pos = lim - r;
-      const wantRim = pos === 0 || pos === 1 || pos === mid || pos === lim;
-      bits[c.index] = wantRim ? 1 : 0;
-      colorGrid[c.index] = wantRim ? 3 : 0;
     }
   }
 
@@ -3232,19 +3174,20 @@ export function rasterizeNativeHexBlueprint(
   };
 }
 
+function bpTitle(t: string): string {
+  return t.trim();
+}
+
 /**
  * Maps a curated pixel-art blueprint upright onto a Honeycomb Hex board (radius R)
  * using exact isotropic screen-space aspect ratio (`x = sqrt(3)*(q + r/2)`, `y = 1.5*r`),
- * with zero crossbars and zero random noise speckles!
- * When `medallionRim` is true (Grandmaster R7), frames the centered illustration inside
- * an untouched empty halo ring and a neat symmetric outer hexagonal medallion trim.
+ * keeping 100% of sprite details intact with ZERO hole-carving and ZERO floating rim dots!
  */
 export function rasterizeHexBlueprint(
   bp: PixelBlueprint,
   radius: number,
   coords: { index: number; q?: number; r: number }[],
-  rng: () => number,
-  opts?: { medallionRim?: boolean; cornerBrackets?: boolean }
+  rng: () => number
 ): {
   subjectId: string;
   title: string;
@@ -3261,35 +3204,25 @@ export function rasterizeHexBlueprint(
   const bits = new Array(coords.length).fill(0);
   const colorGrid = new Array(coords.length).fill(0);
   const B = bp.size;
-  const lim = radius - 1;
 
-  // Inner drawing radius leaves a clean empty halo ring when medallionRim / cornerBrackets is active
-  const activeSpanR = opts?.medallionRim
-    ? Math.max(1, radius >= 8 ? radius - 2.95 : radius - 2.45)
-    : opts?.cornerBrackets
-    ? Math.max(1, radius - 1.75)
-    : Math.max(1, radius - 0.92);
+  // Leave a slight breathing margin on larger hex boards so the subject is cleanly framed by sky
+  const activeSpanR =
+    radius >= 8
+      ? radius - 1.35
+      : radius === 7
+      ? radius - 1.15
+      : Math.max(1, radius - 0.92);
   const maxScreenCoord = 1.5 * activeSpanR;
 
   for (const c of coords) {
     const q = c.q ?? 0;
     const r = c.r;
-    const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
-
-    // Reserve outer halo + medallion rim cleanly when medallionRim is enabled
-    if (opts?.medallionRim && hexDist >= lim - 1) {
-      continue;
-    }
-    if (opts?.cornerBrackets && hexDist === lim) {
-      continue;
-    }
-
     const screenX = Math.sqrt(3) * (q + r / 2);
     const screenY = 1.5 * r;
     const nx = screenX / maxScreenCoord;
     const ny = screenY / maxScreenCoord;
 
-    if (Math.abs(nx) <= 1.03 && Math.abs(ny) <= 1.03) {
+    if (Math.abs(nx) <= 1.02 && Math.abs(ny) <= 1.02) {
       const row = Math.max(
         0,
         Math.min(B - 1, Math.round((ny * 0.5 + 0.5) * (B - 1)))
@@ -3303,67 +3236,6 @@ export function rasterizeHexBlueprint(
       if (val !== 0) {
         bits[c.index] = 1;
         colorGrid[c.index] = val;
-      }
-    }
-  }
-
-  const getHexRimPos = (q: number, r: number, s: number): number => {
-    if (r === -lim) return q; // 0..lim
-    if (q === lim) return r + lim; // 0..lim
-    if (s === -lim) return r; // 0..lim
-    if (r === lim) return -q; // 0..lim
-    if (q === -lim) return lim - r; // 0..lim
-    return -r; // s === lim, 0..lim
-  };
-
-  // Clean 6-fold rotationally symmetric hexagonal cameo border ONLY on outermost ring `hexDist === lim`
-  if (opts?.medallionRim && lim >= 5) {
-    // Carve negative-space highlight eyes/details ('3') when embedded inside a thick solid region
-    // so internal features (eyes, spots, windows) read clearly on the binary board AND prevent trivial solid-row fills!
-    const origColor = [...colorGrid];
-    for (const c of coords) {
-      if (origColor[c.index] !== 3) continue;
-      const q = c.q ?? 0;
-      const r = c.r;
-      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
-      if (hexDist > lim - 2) continue;
-      const rowPeers = coords.filter(
-        (p) => p.r === r && Math.abs((p.q ?? 0) - q) <= 2 && bits[p.index] === 1
-      );
-      if (rowPeers.length >= 4) {
-        bits[c.index] = 0;
-        colorGrid[c.index] = 0;
-      }
-    }
-
-    const rimColor: 2 | 3 = bp.backdrop === 'meadow' ? 2 : 3;
-    const mid = Math.floor(lim / 2);
-    for (const c of coords) {
-      const q = c.q ?? 0;
-      const r = c.r;
-      const s = -q - r;
-      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
-      if (hexDist !== lim) continue;
-      const pos = getHexRimPos(q, r, s);
-      // 6-fold rotational filigree (`1 1 . 1 . . 1` -> clue `2 1 1`, 0 Wave-1 overlaps & 0 empty halo lines!)
-      if (pos === 0 || pos === 1 || pos === mid || pos === lim) {
-        bits[c.index] = 1;
-        colorGrid[c.index] = rimColor;
-      }
-    }
-  } else if (opts?.cornerBrackets && lim >= 4) {
-    const rimColor: 2 | 3 = 3;
-    for (const c of coords) {
-      const q = c.q ?? 0;
-      const r = c.r;
-      const s = -q - r;
-      const hexDist = Math.max(Math.abs(q), Math.abs(r), Math.abs(s));
-      if (hexDist !== lim) continue;
-      const pos = getHexRimPos(q, r, s);
-      // 6-fold corner brackets (`1 1 . . . 1` -> clue `2 1`, 0 Wave-1 overlaps & 0 empty halo lines!)
-      if (pos === 0 || pos === 1 || pos === lim) {
-        bits[c.index] = 1;
-        colorGrid[c.index] = rimColor;
       }
     }
   }

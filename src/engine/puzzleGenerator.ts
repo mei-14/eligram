@@ -163,60 +163,6 @@ export function parseUnlimitedSeedCode(raw: string): {
   };
 }
 
-/**
- * Ensures Standard square boards have no empty '0' rows or columns by adding
- * symmetric subtle pedestal / corner frame accents rather than random glitch dots.
- */
-function ensureNoZeroSquareLinesWithColor(
-  bits: number[],
-  colorGrid: number[],
-  W: number,
-  H: number
-): void {
-  const midC = Math.floor(W / 2);
-  for (let r = 0; r < H; r++) {
-    let any = false;
-    for (let c = 0; c < W; c++) {
-      if (bits[r * W + c] === 1) {
-        any = true;
-        break;
-      }
-    }
-    if (!any) {
-      if (r >= Math.floor(H / 2)) {
-        // Subtle centered ground shadow bar (2 cells)
-        const cA = Math.max(0, midC - 1);
-        const cB = Math.min(W - 1, midC);
-        bits[r * W + cA] = 1;
-        colorGrid[r * W + cA] = 2;
-        bits[r * W + cB] = 1;
-        colorGrid[r * W + cB] = 2;
-      } else {
-        // Symmetric outer corner star ticks
-        bits[r * W + 0] = 1;
-        colorGrid[r * W + 0] = 3;
-        bits[r * W + (W - 1)] = 1;
-        colorGrid[r * W + (W - 1)] = 3;
-      }
-    }
-  }
-  for (let c = 0; c < W; c++) {
-    let any = false;
-    for (let r = 0; r < H; r++) {
-      if (bits[r * W + c] === 1) {
-        any = true;
-        break;
-      }
-    }
-    if (!any) {
-      // Place at bottom ground corner so it reads as a base frame tick
-      const r = H - 1;
-      bits[r * W + c] = 1;
-      colorGrid[r * W + c] = 2;
-    }
-  }
-}
-
 function isSingleConnectedIsland(bits: number[], graph: TopologyGraph): boolean {
   const filled: number[] = [];
   for (let i = 0; i < bits.length; i++) {
@@ -337,34 +283,17 @@ function buildStandardCandidate(
 } {
   const sizePairs: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
     1: [5, 6],
-    2: [8, 8],
-    3: [10, 10],
-    4: [12, 14],
-    5: [18, 20],
+    2: [10, 10],
+    3: [12, 12],
+    4: [14, 14],
+    5: [16, 16],
   };
   const [sMin, sMax] = sizePairs[tier];
   const S = rng() < 0.5 ? sMin : sMax;
 
-  // On T5 (18x18..20x20), center a full 14x14 or 16x16 masterpiece inside a clean 1px cameo border!
-  // On T1..T4, pick an exact-fit blueprint (5x5..14x14) so 100% of the canvas portrays the subject!
-  const useMedallion = tier === 5 && S >= 18;
-  const maxBp = useMedallion ? S - 4 : Math.min(16, S);
-  const minBp = useMedallion
-    ? Math.max(12, S - 6)
-    : S >= 14
-    ? 14
-    : S >= 12
-    ? 12
-    : S >= 10
-    ? 10
-    : S >= 8
-    ? 8
-    : S;
-  const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
-  const art = rasterizeSquareBlueprint(bp, S, rng, {
-    medallionFrame: useMedallion,
-  });
-  ensureNoZeroSquareLinesWithColor(art.bits, art.colorGrid, S, S);
+  // Pick an exact-fit blueprint (5x5..16x16) so 100% of the canvas portrays the pure subject!
+  const bp = pickSquareBlueprintForSize(S, S, rng);
+  const art = rasterizeSquareBlueprint(bp, S, rng);
 
   return {
     topology: { kind: 'square', width: S, height: S },
@@ -388,22 +317,21 @@ function buildHexCandidate(
   rules: GlobalRules;
   art: CandidateArtMeta;
 } {
-  // On T5, mix 1:1 native R=7 (127-cell) honeycomb masterpieces AND spacious R=8 (169-cell)
-  // cameo-framed high-res pixel art so every sprite fits cleanly with zero pixel distortion!
-  const useNativeT5 = tier === 5 && rng() < 0.55;
+  // Pure, unframed Hex radii: R3-4 (T1), R5 (T2), R6 (T3), R7 (T4), R8 (T5)
+  // Zero floating outer rim dots and zero punched holes on any tier!
   const radii: Record<1 | 2 | 3 | 4 | 5, number> = {
-    1: 3,
-    2: 4,
-    3: 5,
-    4: 6,
-    5: useNativeT5 ? 7 : 8,
+    1: rng() < 0.55 ? 3 : 4,
+    2: 5,
+    3: 6,
+    4: 7,
+    5: 8,
   };
   const radius = radii[tier];
   const topology: TopologySpec = { kind: 'hex', radius };
   const graph = buildTopologyGraph(topology);
 
   const nativeBp =
-    useNativeT5 || (tier <= 4 && rng() < 0.35)
+    rng() < (tier === 5 ? 0.5 : 0.4)
       ? pickNativeHexBlueprint(radius, rng)
       : null;
 
@@ -427,7 +355,7 @@ function buildHexCandidate(
         ? 10
         : radius === 6
         ? 12
-        : 14;
+        : 16;
     const minBp =
       radius === 3
         ? 5
@@ -435,12 +363,11 @@ function buildHexCandidate(
         ? 6
         : radius === 5
         ? 8
-        : 10;
+        : radius === 6
+        ? 10
+        : 12;
     const bp = pickSquareBlueprintForSize(maxBp, minBp, rng);
-    art = rasterizeHexBlueprint(bp, radius, graph.coords, rng, {
-      medallionRim: tier === 5,
-      cornerBrackets: tier === 4,
-    });
+    art = rasterizeHexBlueprint(bp, radius, graph.coords, rng);
   }
 
   if (!art.bits.includes(1)) {
@@ -608,7 +535,6 @@ function buildFogCagesLevel(
   const art = rasterizeSquareBlueprint(bp, S, rng);
   const bits = art.bits;
   const colorGrid = art.colorGrid;
-  ensureNoZeroSquareLinesWithColor(bits, colorGrid, S, S);
 
   let lines: LineConstraint[] = deriveStandardLines(topology, bits);
   const preCheck = solvePuzzle(
@@ -818,21 +744,8 @@ function repairZeroCageCandidate(
   const graph = buildTopologyGraph(topology);
 
   const checkInvariants = (b: number[]): boolean => {
-    if (mode === 'standard' && topology.kind === 'square') {
-      for (let r = 0; r < topology.height; r++) {
-        let rowAny = false;
-        for (let c = 0; c < topology.width; c++) {
-          if (b[r * topology.width + c] === 1) rowAny = true;
-        }
-        if (!rowAny) return false;
-      }
-      for (let c = 0; c < topology.width; c++) {
-        let colAny = false;
-        for (let r = 0; r < topology.height; r++) {
-          if (b[r * topology.width + c] === 1) colAny = true;
-        }
-        if (!colAny) return false;
-      }
+    if (mode === 'standard' && !b.includes(1)) {
+      return false;
     }
     if (mode === 'torus' && topology.kind === 'square') {
       if (!hasBothTorusWraps(b, topology.width, topology.height)) return false;

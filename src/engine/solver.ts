@@ -561,8 +561,14 @@ export function computeHumanDifficulty(
 
   const isHex = level.topology.kind === 'hex';
   let score = 0;
-  if (N >= 400 || (isHex && N >= 165)) score += 32;
-  else if (N >= 225 || (isHex && N >= 125)) score += 24;
+  if (isHex && N >= 165) score += 68;
+  else if (N >= 256 && N < 400) score += 70;
+  else if (N >= 400) score += 32;
+  else if (isHex && N >= 125) score += 34;
+  else if (isHex && N >= 90) score += 29;
+  else if (isHex && N >= 60) score += 12;
+  else if (N >= 225) score += 24;
+  else if (N === 196 && level.cages.length === 0) score += 48;
   else if (N >= 100) score += 12;
   else if (N >= 60) score += 5;
 
@@ -592,6 +598,7 @@ export function computeHumanDifficulty(
     score += 8;
   }
   if (level.topology.kind === 'dual') score += 10;
+  if (isHex && N >= 125 && N < 165 && score < 58) score = 58;
 
   let tier: 1 | 2 | 3 | 4 | 5;
   if (score < 18) tier = 1;
